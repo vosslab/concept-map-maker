@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-07-03
+
+### Additions and New Features
+
+- Added `docs/PALETTE_CONTRAST_AUDIT.md` documenting the earth/fire ramps (`src/palettes.ts`), UI
+  chrome tokens (`src/css/tokens.css`), rubric chips (`src/css/rubric.css`), and edge/verb colors
+  (`src/concept_edge.tsx`), with ratios recomputed against the pure black/white label picker.
+
+### Behavior or Interface Changes
+
+- `docs/COLOR_CONTRAST_ACCESSIBILITY.md` now holds only the generic WCAG contrast method; the
+  app-specific palette tables moved to the new `docs/PALETTE_CONTRAST_AUDIT.md`.
+
 ## 2026-07-02
 
 ### Additions and New Features
