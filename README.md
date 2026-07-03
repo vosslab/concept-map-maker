@@ -2,6 +2,8 @@
 
 Browser-only tool for students building concept maps: enter triples in a spreadsheet table, get an auto-laid-out SVG map with live rubric validation, drag-to-adjust layout, and one-click PNG/SVG/JSON/CSV export.
 
+Try it live: [vosslab.github.io/concept-map-maker](https://vosslab.github.io/concept-map-maker/)
+
 ## Overview
 
 Students in life-science courses build concept maps where bubbles hold a 1-3 word concept (noun)
