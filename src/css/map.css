@@ -183,6 +183,32 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media screen and (max-width: 768px) {
+  .map-pane-header,
+  .theme-picker {
+    flex-wrap: wrap;
+  }
+
+  .map-pane > svg {
+    block-size: clamp(16rem, 65vw, 28rem);
+  }
+
+  .map-pane:has(.empty-state-panel) > svg {
+    display: none;
+  }
+
+  .empty-state-panel {
+    position: static;
+    transform: none;
+    align-self: center;
+    width: min(420px, 100%);
+    margin-block-start: var(--gap);
+  }
 }
 
 /* Primary template action button: left-aligned label + description stacked */

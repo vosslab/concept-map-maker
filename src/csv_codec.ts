@@ -46,7 +46,12 @@ function has_unquoted_tab(text: string): boolean {
 // Parse a single RFC4180 field starting at position pos in text using sep as
 // the field delimiter.  Returns [field_value, next_pos].
 // next_pos points to the character AFTER the trailing delimiter (or end of string).
-function parse_field(text: string, pos: number, sep: string): [string, number] {
+function parse_field(
+  text: string,
+  pos: number,
+  sep: string,
+  reject_unterminated_quote: boolean,
+): [string, number] {
   if (pos >= text.length) {
     return ["", pos];
   }
@@ -74,6 +79,7 @@ function parse_field(text: string, pos: number, sep: string): [string, number] {
   // quoted field: read until closing unescaped double quote
   let i = pos + 1; // skip opening quote
   let value = "";
+  let closed = false;
   while (i < text.length) {
     const c = text[i];
     if (c === '"') {
@@ -84,6 +90,7 @@ function parse_field(text: string, pos: number, sep: string): [string, number] {
       } else {
         // closing quote
         i++;
+        closed = true;
         break;
       }
     } else {
@@ -97,6 +104,9 @@ function parse_field(text: string, pos: number, sep: string): [string, number] {
       }
     }
   }
+  if (!closed && reject_unterminated_quote) {
+    throw new Error("Invalid CSV: unterminated quoted field.");
+  }
   // skip the field separator after the closing quote (if present)
   const sep_code = sep.charCodeAt(0);
   if (i < text.length && text.charCodeAt(i) === sep_code) {
@@ -108,7 +118,11 @@ function parse_field(text: string, pos: number, sep: string): [string, number] {
 // Parse a full RFC4180 / TSV text into a 2-D array of strings.
 // Handles BOM, CRLF, quoted fields with embedded delimiters and newlines,
 // and doubled-quote escaping.
-function parse_delimited(text: string, sep: string): string[][] {
+function parse_delimited(
+  text: string,
+  sep: string,
+  reject_unterminated_quote: boolean = false,
+): string[][] {
   const clean = strip_bom(text);
   const rows: string[][] = [];
   let pos = 0;
@@ -119,7 +133,7 @@ function parse_delimited(text: string, sep: string): string[][] {
     const row: string[] = [];
     // parse fields until we hit a row terminator or end of string
     while (pos <= len) {
-      const [field, next] = parse_field(clean, pos, sep);
+      const [field, next] = parse_field(clean, pos, sep, reject_unterminated_quote);
       row.push(field);
       pos = next;
       // check what terminated this field
@@ -284,7 +298,7 @@ function find_col(header_row: string[], tokens: Set<string>): number {
 export function parse_triples_csv(text: string): {
   rows: { from: string; verb: string; to: string }[];
 } {
-  const raw = parse_delimited(text, ",");
+  const raw = parse_delimited(text, ",", true);
   if (raw.length === 0) {
     return { rows: [] };
   }

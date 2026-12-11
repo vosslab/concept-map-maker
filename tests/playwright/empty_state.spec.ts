@@ -35,8 +35,8 @@ test("clicking an empty-state template button loads the map and hides the panel"
   await expect(panel).toBeVisible({ timeout: 5000 });
 
   // Click the first template button (Honeybees -- first entry in TEMPLATES).
-  const first_template_btn = page.locator(".empty-state-template-btn").first();
-  await first_template_btn.click();
+  const honeybees = panel.getByRole("button", { name: /^Honeybees/ });
+  await honeybees.press("Enter");
 
   // The panel should be hidden now that the map has triples.
   await expect(panel).not.toBeVisible();
@@ -45,6 +45,7 @@ test("clicking an empty-state template button loads the map and hides the panel"
   const nodes = page.locator("g.concept-node");
   await expect(nodes.first()).toBeVisible({ timeout: 5000 });
   expect(await nodes.count()).toBeGreaterThanOrEqual(1);
+  await expect(page.getByRole("combobox", { name: "Row 1 from concept" })).toBeFocused();
 });
 
 test("toolbar Clear returns to the empty state after a template is loaded", async ({ page }) => {
@@ -197,7 +198,8 @@ test("valid JSON replaces only after confirmation and invalid JSON remains recov
   await expect(open).toBeFocused();
 });
 
-test("Start blank adds a row and focuses the first table input", async ({ page }) => {
+test("at 320px Start blank, editing, and saving stay reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
   await open_empty_map(page);
 
   const panel = page.locator(".empty-state-panel");
@@ -211,6 +213,13 @@ test("Start blank adds a row and focuses the first table input", async ({ page }
 
   // Focus must land on the first triples-table input (the from-cell) so the user
   // has an obvious next action. toBeFocused auto-retries until the rAF focus lands.
-  const first_input = page.locator(".triple-row input").first();
+  const first_input = page.getByRole("combobox", { name: "Row 1 from concept" });
   await expect(first_input).toBeFocused();
+  await first_input.fill("Bees");
+  await first_input.press("Tab");
+  await expect(first_input).toHaveAttribute("title", "Bees");
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save project as JSON" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.json$/);
 });

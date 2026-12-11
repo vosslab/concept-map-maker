@@ -130,20 +130,28 @@ export function App(): JSX.Element {
     flush();
   }
 
+  function on_visibility_change(): void {
+    if (document.visibilityState === "hidden") {
+      flush();
+      state.flush_autosave();
+    }
+  }
+
   onSettled(() => {
     commit_ratio(load_ratio(storage));
 
-    // Register print force-light listeners under this component's owner so they
-    // are cleaned up on unmount. Guard for non-browser (JSDOM / SSR).
+    // Register browser listeners under this component's owner.
     if (typeof window === "undefined") {
       return;
     }
     window.addEventListener("beforeprint", on_before_print);
     window.addEventListener("afterprint", on_after_print);
+    document.addEventListener("visibilitychange", on_visibility_change);
     return (): void => {
       document.body.classList.remove("resizer-active");
       window.removeEventListener("beforeprint", on_before_print);
       window.removeEventListener("afterprint", on_after_print);
+      document.removeEventListener("visibilitychange", on_visibility_change);
     };
   });
 

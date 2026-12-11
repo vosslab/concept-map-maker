@@ -21,6 +21,33 @@ test("Add row commits the destination draft and focuses the new row", async ({ p
   await expect(page.locator(".triple-row")).toHaveCount(2);
 });
 
+test("a rubric-sized map can scroll to the last row and add another", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+
+  const rows = Array.from(
+    { length: 30 },
+    (_, i) => `Concept ${i + 1},connects to,Concept ${i + 2}`,
+  );
+  await page.locator('input[type="file"][accept^=".csv"]').setInputFiles({
+    name: "triples.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(rows.join("\n")),
+  });
+
+  const last_row = page.getByLabel("Row 30 to concept");
+  const add = page.getByRole("button", { name: "+ Add row" });
+  await expect(last_row).toHaveValue("Concept 31");
+  await expect(last_row).not.toBeInViewport();
+  await page.getByRole("region", { name: "Editor pane" }).hover();
+  await page.mouse.wheel(0, 1400);
+  await expect(last_row).toBeInViewport();
+  await expect(add).toBeInViewport();
+
+  await add.press("Enter");
+  await expect(page.getByLabel("Row 31 from concept")).toBeFocused();
+});
+
 test("Chain saves the canonical destination, inserts directly below, and focuses its verb", async ({
   page,
 }) => {

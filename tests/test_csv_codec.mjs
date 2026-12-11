@@ -224,3 +224,8 @@ test("parse_triples_csv: BOM stripped before parsing", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].from, "A");
 });
+
+test("parse_triples_csv: rejects an unterminated quoted field", () => {
+  const csv = 'this concept,verb phrase,points to this concept\\nBees,pollinate,"Flowers';
+  assert.throws(() => parse_triples_csv(csv), /unterminated quoted field/i);
+});

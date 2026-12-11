@@ -28,6 +28,16 @@
   replaying. Replaced the start screen and Honeybees PNGs with current WebP screenshots and
   added a Playwright capture command to reproduce the README visuals.
 - Fixed the documented Playwright command on macOS Bash when no test arguments are supplied.
+- Made the desktop triples editor scroll to the final rows and stacked the editor, map, and
+  rubric on narrow screens. Sized columns to the editor pane and wrapped long autocomplete
+  options. Improved contrast on the tinted column headings and restored native button semantics
+  for example and rubric actions. Example selection moves focus to the first row.
+- Flush pending autosaves when the page becomes hidden. Keep committed edits recoverable after
+  an immediate reload.
+- Reject CSV files with an unterminated quoted field through the existing import error message.
+- Convert map pan and wheel zoom from client coordinates into SVG units so the diagram follows
+  the pointer across different canvas sizes.
+- Use the visible CSV, SVG, and PNG button text as the accessible names.
 
 ### Developer Tests and Notes
 
@@ -38,6 +48,8 @@
   and Linux x64.
 - Archived the accepted Solid 2 modernization Blueprint at
   `docs/archive/solid_2_modernization.md`.
+- Added regression coverage for a rubric-sized editor, starting and saving at 320 CSS pixels,
+  immediate-reload autosave, malformed CSV import, and map viewport coordinates.
 
 ## 2026-07-03
 

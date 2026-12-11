@@ -96,6 +96,20 @@ async function map_space_metrics(
   });
 }
 
+// Read a node's screen center through Playwright's rendered bounding box. This
+// intentionally measures in CSS pixels: an anchored wheel zoom must preserve
+// the exact visual point beneath the pointer even when SVG user units and CSS
+// pixels have different scales.
+async function screen_center(
+  node: import("@playwright/test").Locator,
+): Promise<{ x: number; y: number } | null> {
+  const box = await node.boundingBox();
+  if (box === null) {
+    return null;
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
 test("dragged bubble tracks full distance (map-space) and persists after edit", async ({
   page,
 }) => {
@@ -258,4 +272,28 @@ test("dragged bubble tracks full distance (map-space) under non-identity zoom", 
 
   expect(actual_map_dist).toBeGreaterThanOrEqual(expected_map_dist * MIN_TRACKING_FRACTION);
   expect(actual_map_dist).toBeLessThanOrEqual(expected_map_dist * SANITY_CEILING_FRACTION);
+});
+
+test("wheel zoom keeps its SVG pointer target anchored", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ Add row" }).click();
+  await enter_triple(page, 1, "Cloud", "produces", "Rain");
+  await enter_triple(page, 2, "Rain", "feeds", "River");
+
+  const target_node = page.locator("g.concept-node").first();
+  await expect(target_node).toBeVisible({ timeout: 5000 });
+  const before = await screen_center(target_node);
+  expect(before).not.toBeNull();
+
+  // The node center is the wheel anchor. The root SVG viewBox deliberately has
+  // a different scale from its CSS box, so this catches mixing client pixels
+  // with SVG user coordinates in the zoom translation calculation.
+  await page.mouse.move(before!.x, before!.y);
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+
+  const after = await screen_center(target_node);
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThan(2);
+  expect(Math.abs(after!.y - before!.y)).toBeLessThan(2);
 });

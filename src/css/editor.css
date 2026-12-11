@@ -18,13 +18,13 @@
    Editor pane (~40% width)
    ============================================================ */
 .editor-pane {
+  container: editor / inline-size;
   flex: 0 0 var(--editor-ratio);
-  display: flex;
-  flex-direction: column;
+  min-inline-size: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow: auto;
 }
 
 /* ============================================================
@@ -48,8 +48,6 @@
   gap: 4px;
   /* Extra 6px on the right so action buttons (delete/chain) clear the pane edge. */
   padding: var(--pad) calc(var(--pad) + 6px) var(--pad) var(--pad);
-  /* Contain any grid blowout so nothing spills past the editor pane edge. */
-  overflow: hidden;
   /* Commit-time autosize column widths (set by triples_table.tsx). Default to
      the 6em floor so columns sit at minimum before the first measurement. */
   --col-from: 6em;
@@ -107,6 +105,11 @@
   padding: 2px 6px;
   border-radius: 3px;
   text-align: center;
+}
+
+.header-cell-from,
+.header-cell-to {
+  color: #222222;
 }
 
 .header-arrow {
@@ -169,6 +172,18 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.concept-suggestions {
+  inset-inline-start: 0;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  max-inline-size: 45cqi;
+  overflow-wrap: anywhere;
+}
+
+.triple-cell-to .concept-suggestions {
+  inset-inline: auto 0;
 }
 
 .triple-cell:focus {
@@ -336,61 +351,39 @@
   border-radius: var(--control-radius);
 }
 
-/* ============================================================
-   Narrow-width layout resilience
-   At viewport widths below 900px the editor pane can shrink enough that
-   three text columns at 6em each (18em) plus two 1.5em arrows plus two
-   ~1.9em action buttons (~24.8em total before padding/gaps) exceeds the
-   available pane width and causes horizontal overflow.
-   Lowering the text-column floor from 6em to 3em at <=900px means the
-   three text columns can compress to 9em total, leaving ample room for
-   the fixed arrow and button tracks. Combined with min-width:0 on the
-   grid rows/header and overflow:hidden on .triples-table, the grid can
-   never blow out past the pane edge: 1fr columns absorb all slack and
-   the clamp cap at 45% prevents any single column from monopolising
-   the pane. Ellipsis on .triple-cell handles text that no longer fits.
-   ============================================================ */
-@media (max-width: 900px) {
-  .triples-header,
-  .triple-row {
-    grid-template-columns:
-      minmax(clamp(3em, var(--col-from), 45%), 1fr) 1.5em
-      minmax(clamp(3em, var(--col-verb), 45%), 1fr) 1.5em
-      minmax(clamp(3em, var(--col-to), 45%), 1fr) auto auto;
+@media screen and (max-width: 768px) {
+  .main-area {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gap);
+    overflow: visible;
+  }
+
+  .editor-pane {
+    overflow: visible;
+  }
+
+  .pane-resizer {
+    display: none;
   }
 }
 
-/* ============================================================
-   Extra-narrow layout resilience (<=768px)
-   At 768px the editor pane is ~40% of the viewport = ~277px usable after
-   .triples-table padding (12px * 2). The 900px block already lowers text
-   columns to a 3em floor, but at this width the fixed arrow (1.5em each)
-   and auto button tracks still push the minimum track sum past the available
-   space. Arithmetic at 768px (font-size 13px for triple-row cells):
-     3 text cols * 2.5em * 13px = ~97.5px
-     2 arrows * 1em * 13px      = ~26px
-     2 buttons * 1.6em * 13px   = ~41.6px
-     6 gaps * 4px               = 24px
-     ---------------------------
-     Total minimum              = ~189px (well under ~277px available)
-   This leaves ~88px of 1fr slack distributed across the three text
-   columns (~29px each), so content ellipsizes rather than clipping.
-   The 45% cap still prevents any single column from monopolising the pane.
-   ============================================================ */
-@media (max-width: 768px) {
+/* Keep all columns and actions in view when the editor itself is narrow. */
+@container editor (max-width: 27rem) {
   .triples-header,
   .triple-row {
-    grid-template-columns:
-      minmax(clamp(2.5em, var(--col-from), 45%), 1fr) 1em
-      minmax(clamp(2.5em, var(--col-verb), 45%), 1fr) 1em
-      minmax(clamp(2.5em, var(--col-to), 45%), 1fr) 1.6em 1.6em;
+    grid-template-columns: minmax(0, 1fr) 1rem minmax(0, 1fr) 1rem minmax(0, 1fr) 1.75rem 1.75rem;
     gap: 3px;
   }
+
+  .header-cell {
+    overflow-wrap: anywhere;
+  }
+
   .triple-delete-btn,
   .triple-chain-btn {
-    width: 1.6em;
-    font-size: 12px;
-    padding: 2px 0;
+    width: 100%;
+    min-block-size: 24px;
   }
 }
 

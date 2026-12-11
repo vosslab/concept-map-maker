@@ -32,6 +32,7 @@ import { compute_label_positions } from "./label_layout";
 import { effective_extent, MAP_PADDING } from "./map_bounds";
 import { ConceptEdge, ARROW_MARKER_ID, ARROW_HIGHLIGHT_MARKER_ID } from "./concept_edge";
 import { map_is_dark } from "./ui_theme";
+import { client_to_svg_point } from "./svg_coordinates";
 
 // Zoom limits and the multiplicative step applied per wheel notch.
 const MIN_SCALE = 0.2;
@@ -48,8 +49,8 @@ const ARROW_HIGHLIGHT_COLOR = "#1565c0";
 const ARROW_COLOR_DARK = "#9a9a9a";
 const ARROW_HIGHLIGHT_COLOR_DARK = "#5aabff";
 
-// The ephemeral pan/zoom viewport transform. scale is uniform; tx/ty are the
-// translation in screen-space applied after scaling. This is render state only;
+// The ephemeral pan/zoom viewport transform. scale is uniform; tx/ty are root
+// SVG user-unit translations applied after scaling. This is render state only;
 // it is never written to the document or autosave.
 interface Viewport {
   scale: number;
@@ -152,11 +153,10 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // to the caller via the optional svg_ref callback
   let svg_el: SVGSVGElement | undefined;
 
-  // background-pan drag state: the pointer id we captured and the last client
-  // position, so pointermove can accumulate a translation delta
+  // background-pan drag state: the pointer id we captured and the last root SVG
+  // user-space point, so pointermove can accumulate a translation delta.
   let pan_pointer_id: number | null = null;
-  let last_client_x = 0;
-  let last_client_y = 0;
+  let last_pan_point: DOMPoint | null = null;
 
   // Share the same effective boxes with export. Node identity is its concept key.
   const node_boxes = (): Map<ConceptKey, NodeBox> => props.state.node_boxes();
@@ -256,18 +256,18 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // interaction handlers (ephemeral viewport)
   //--------------------------------------------
 
-  // wheel: zoom about the cursor. Convert the cursor to viewport-local space,
-  // apply the multiplicative scale, then adjust the translation so the point
-  // under the cursor stays fixed (zoom-to-cursor).
+  // wheel: zoom about the cursor. Convert the CSS-pixel pointer position to
+  // root SVG user space, apply the multiplicative scale, then adjust the
+  // translation so the point under the cursor stays fixed (zoom-to-cursor).
   const on_wheel = (event: WheelEvent): void => {
     event.preventDefault();
     if (svg_el === undefined) {
       return;
     }
-    const rect = svg_el.getBoundingClientRect();
-    // cursor position in the svg's own pixel box
-    const cursor_x = event.clientX - rect.left;
-    const cursor_y = event.clientY - rect.top;
+    const cursor = client_to_svg_point(svg_el, event.clientX, event.clientY);
+    if (cursor === null) {
+      return;
+    }
     const current = viewport();
     // exponential zoom keeps the feel uniform across fast and slow wheels
     const factor = Math.pow(ZOOM_STEP, -event.deltaY);
@@ -275,8 +275,8 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
     // the actual applied ratio after clamping; keeps the math exact at limits
     const ratio = next_scale / current.scale;
     // translate so the viewport point under the cursor does not move
-    const next_tx = cursor_x - (cursor_x - current.tx) * ratio;
-    const next_ty = cursor_y - (cursor_y - current.ty) * ratio;
+    const next_tx = cursor.x - (cursor.x - current.tx) * ratio;
+    const next_ty = cursor.y - (cursor.y - current.ty) * ratio;
     set_viewport({ scale: next_scale, tx: next_tx, ty: next_ty });
   };
 
@@ -287,23 +287,31 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
     if (event.button !== 0) {
       return;
     }
-    pan_pointer_id = event.pointerId;
-    last_client_x = event.clientX;
-    last_client_y = event.clientY;
     // capture so the pan continues even if the pointer leaves the svg
     const target = event.currentTarget as SVGSVGElement;
+    const point = client_to_svg_point(target, event.clientX, event.clientY);
+    if (point === null) {
+      return;
+    }
+    pan_pointer_id = event.pointerId;
+    last_pan_point = point;
     target.setPointerCapture(event.pointerId);
   };
 
-  // pointermove: while panning, accumulate the client-space delta into tx/ty
+  // pointermove: while panning, accumulate the root SVG user-space delta into
+  // tx/ty. This remains exact when the viewBox-to-CSS scale is not 1:1.
   const on_pointer_move = (event: PointerEvent): void => {
     if (pan_pointer_id === null || event.pointerId !== pan_pointer_id) {
       return;
     }
-    const dx = event.clientX - last_client_x;
-    const dy = event.clientY - last_client_y;
-    last_client_x = event.clientX;
-    last_client_y = event.clientY;
+    const target = event.currentTarget as SVGSVGElement;
+    const point = client_to_svg_point(target, event.clientX, event.clientY);
+    if (point === null || last_pan_point === null) {
+      return;
+    }
+    const dx = point.x - last_pan_point.x;
+    const dy = point.y - last_pan_point.y;
+    last_pan_point = point;
     const current = viewport();
     set_viewport({ scale: current.scale, tx: current.tx + dx, ty: current.ty + dy });
   };
@@ -314,6 +322,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
       return;
     }
     pan_pointer_id = null;
+    last_pan_point = null;
     const target = event.currentTarget as SVGSVGElement;
     if (target.hasPointerCapture(event.pointerId)) {
       target.releasePointerCapture(event.pointerId);

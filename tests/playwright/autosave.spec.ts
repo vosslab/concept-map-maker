@@ -8,8 +8,8 @@
 // Steps:
 //   1. Enter two triples.
 //   2. Wait for the autosave debounce (>500ms) to flush.
-//   3. Reload the page.
-//   4. Assert the concept nodes are still visible and the concept count matches.
+//   3. Edit the title and reload immediately.
+//   4. Assert the new title and the map were restored.
 
 import { test, expect } from "@playwright/test";
 import { enter_triple } from "./helpers";
@@ -17,12 +17,11 @@ import { enter_triple } from "./helpers";
 // Match the AUTOSAVE_KEY from app_state.ts so the test can assert on the slot.
 const AUTOSAVE_KEY = "concept-map-maker:document";
 
-test("triples persist across page reload via autosave", async ({ page }) => {
+test("autosave restores the map and a committed edit made just before reload", async ({ page }) => {
   await page.goto("/");
 
   // Enter two triples.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
 
   await enter_triple(page, 1, "Bees", "pollinate", "Flowers");
   await enter_triple(page, 2, "Flowers", "produce", "Honey");
@@ -49,9 +48,10 @@ test("triples persist across page reload via autosave", async ({ page }) => {
   const froms = doc.triples.map((t) => t.from.toLowerCase());
   expect(froms.some((f) => f.includes("bee"))).toBe(true);
 
-  // Reload the page.
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await title.fill("Pollinators and plants");
   await page.reload();
-  await page.waitForLoadState("domcontentloaded");
+  await expect(title).toHaveValue("Pollinators and plants");
 
   // After reload, the app should restore the autosaved triples.
   // The SVG nodes should reappear without any user action.

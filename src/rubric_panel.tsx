@@ -2,7 +2,7 @@
 // Each row shows the rule status (OK / WARN / FAIL / HINT) plus a message.
 // Clicking a row with offender ids briefly hovers the first offender for ~1.5s.
 
-import { For, onSettled } from "solid-js";
+import { For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
@@ -77,27 +77,23 @@ export function RubricPanel(props: RubricPanelProps): JSX.Element {
             (item.tripleIds !== undefined && item.tripleIds.length > 0);
 
           return (
-            <li
-              class={`rubric-item rubric-item--${item.level}${has_offenders ? " rubric-item--clickable" : ""}`}
-              title={has_offenders ? "Click to highlight offender in the map" : undefined}
-              role={has_offenders ? "button" : undefined}
-              tabindex={has_offenders ? 0 : -1}
-              onClick={has_offenders ? (): void => handle_item_click(item) : undefined}
-              onKeyDown={
-                has_offenders
-                  ? (e: KeyboardEvent): void => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handle_item_click(item);
-                      }
-                    }
-                  : undefined
-              }
-            >
+            <li class={`rubric-item rubric-item--${item.level}`}>
               <span class="rubric-marker" aria-hidden="true">
                 {level_marker(item.level)}
               </span>
-              <span class="rubric-message">{item.message}</span>
+              <Show
+                when={has_offenders}
+                fallback={<span class="rubric-message">{item.message}</span>}
+              >
+                <button
+                  class="rubric-message rubric-item--clickable"
+                  type="button"
+                  title="Highlight in the map"
+                  onClick={() => handle_item_click(item)}
+                >
+                  {item.message}
+                </button>
+              </Show>
             </li>
           );
         }}

@@ -12,7 +12,8 @@
 //     memo depend only on triples. A separate memo applies drag overrides to
 //     the positions shared by the canvas and export.
 //   - Autosave is a 500ms-debounced write of the serialized document to a single
-//     localStorage slot. When storage is unavailable or throws, autosave is
+//     localStorage slot, with a flush action for page visibility changes.
+//     When storage is unavailable or throws, autosave is
 //     disabled and a non-blocking notice is surfaced via autosave_enabled().
 //
 // Storage is injected (a Pick<Storage, "getItem" | "setItem"> or null) so the
@@ -133,6 +134,7 @@ export interface AppState {
 
   // True when autosave is active; false when storage was unavailable/threw.
   autosave_enabled: Accessor<boolean>;
+  flush_autosave: () => void;
 
   // Document mutation actions.
   update_triple: (id: string, patch: TripleFields) => void;
@@ -654,14 +656,25 @@ function build_state(
   // autosave (500ms debounced, single slot)
   //--------------------------------------------
 
+  let pending_save: (() => void) | undefined;
   createEffect(
     () => (autosave_enabled() ? serialize_document(doc) : null),
     (payload) => {
       if (payload === null) return;
-      const timer = setTimeout(() => {
+
+      function cancel(): void {
+        clearTimeout(timer);
+        pending_save = undefined;
+      }
+
+      const save = (): void => {
+        cancel();
         if (!attempt_storage_write(storage, payload)) set_autosave_enabled(false);
-      }, AUTOSAVE_DEBOUNCE_MS);
-      return (): void => clearTimeout(timer);
+      };
+
+      const timer = setTimeout(save, AUTOSAVE_DEBOUNCE_MS);
+      pending_save = save;
+      return cancel;
     },
     { defer: true },
   );
@@ -685,6 +698,7 @@ function build_state(
     set_cell_focus,
     set_cell_hover,
     autosave_enabled,
+    flush_autosave: () => pending_save?.(),
     update_triple,
     add_triple,
     remove_triple,

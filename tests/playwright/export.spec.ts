@@ -23,14 +23,14 @@ test("Export SVG downloads a light, neutral map from a highlighted dark canvas",
   const edge = page.locator("[data-edge-id] > path");
   // The row helper leaves the pointer over its last input. Move to the toolbar
   // so the initial assertion observes the unhighlighted dark edge.
-  await page.getByRole("button", { name: "Export map as SVG" }).hover();
+  await page.getByRole("button", { name: "Export SVG" }).hover();
   await expect(edge).toHaveAttribute("stroke", "#9a9a9a");
   await nodes.first().hover();
   await expect(edge).toHaveAttribute("stroke", "#5aabff");
 
   // Activate the export with the keyboard so the pointer keeps hovering the node.
   const download_promise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export map as SVG" }).press("Enter");
+  await page.getByRole("button", { name: "Export SVG" }).press("Enter");
   const download = await download_promise;
 
   // Read the downloaded content as text.
@@ -72,7 +72,7 @@ test("Export PNG button downloads non-empty PNG", async ({ page }) => {
 
   // Click the PNG export button and wait for the download event.
   const download_promise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export map as PNG" }).click();
+  await page.getByRole("button", { name: "Export PNG" }).click();
   const download = await download_promise;
 
   // Collect the binary stream and verify it has a plausible size.

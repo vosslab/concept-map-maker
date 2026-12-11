@@ -216,19 +216,18 @@ export function ConceptAutocomplete(props: ConceptAutocompleteProps): JSX.Elemen
       </Show>
       <Show when={list_is_open()}>
         <ul
+          class="concept-suggestions"
           id={listbox_id}
           role="listbox"
           style={{
             position: "absolute",
             top: "100%",
-            left: "0",
             margin: "0",
             padding: "0",
             "list-style": "none",
             border: "1px solid #ccc",
             background: "#fff",
             "z-index": "20",
-            "min-width": "100%",
             "box-shadow": "0 2px 6px rgba(0,0,0,0.15)",
             /* prevent overflow viewport on long concept lists */
             "max-height": "240px",

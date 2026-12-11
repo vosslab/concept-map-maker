@@ -305,20 +305,12 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
           CSV
         </span>
         <span class="toolbar-group-buttons">
-          <button
-            class="toolbar-btn"
-            aria-label="Export triples as CSV"
-            onClick={handle_export_csv}
-          >
+          <button class="toolbar-btn" onClick={handle_export_csv}>
             <i class="fa-solid fa-file-export" aria-hidden="true" />
             Export triples CSV
           </button>
 
-          <button
-            class="toolbar-btn"
-            aria-label="Import triples from CSV"
-            onClick={handle_import_csv_click}
-          >
+          <button class="toolbar-btn" onClick={handle_import_csv_click}>
             <i class="fa-solid fa-file-import" aria-hidden="true" />
             Import triples CSV
           </button>
@@ -340,22 +332,12 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
           Image and print
         </span>
         <span class="toolbar-group-buttons">
-          <button
-            class="toolbar-btn"
-            aria-label="Export map as SVG"
-            disabled={!svg_ready()}
-            onClick={handle_export_svg}
-          >
+          <button class="toolbar-btn" disabled={!svg_ready()} onClick={handle_export_svg}>
             <i class="fa-solid fa-vector-square" aria-hidden="true" />
             Export SVG
           </button>
 
-          <button
-            class="toolbar-btn"
-            aria-label="Export map as PNG"
-            disabled={!svg_ready()}
-            onClick={handle_export_png}
-          >
+          <button class="toolbar-btn" disabled={!svg_ready()} onClick={handle_export_png}>
             <i class="fa-solid fa-image" aria-hidden="true" />
             Export PNG
           </button>

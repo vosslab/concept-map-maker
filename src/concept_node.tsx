@@ -16,10 +16,10 @@
 // Drag coordinate handling: the canvas applies the pan/zoom transform on an
 // inner <g data-viewport> and a viewBox on the <svg>. This component does NOT
 // receive a screen_to_map converter (the canvas does not publish one), so it
-// converts pointer client coordinates into its own local user space via the
-// group element's getScreenCTM().inverse(). That CTM already folds in the
-// viewBox AND the viewport transform, so drag math stays correct under any
-// pan/zoom without coupling to the canvas internals.
+// converts pointer client coordinates into its own local user space through a
+// shared screen-CTM helper. That CTM already folds in the viewBox AND the
+// viewport transform, so drag math stays correct under any pan/zoom without
+// coupling to the canvas internals.
 
 import { createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -30,6 +30,7 @@ import type { AppState } from "./app_state";
 import type { ConceptKey } from "./types";
 import type { NodeBox } from "./edge_geometry";
 import { map_is_dark } from "./ui_theme";
+import { client_to_svg_point } from "./svg_coordinates";
 
 //============================================
 // Highlight ring colors
@@ -124,28 +125,6 @@ export interface ConceptNodeProps {
 }
 
 //============================================
-// client_to_local
-//============================================
-// Convert a screen-space pointer position into the group's local user space
-// using the live SVG CTM. The element's getScreenCTM() folds in the <svg>
-// viewBox and the <g data-viewport> pan/zoom transform, so the result is in the
-// same coordinate space as box.x / box.y. Returns null when no CTM is available
-// (element not yet mounted), so the caller can skip the update safely.
-function client_to_local(
-  el: SVGGraphicsElement,
-  client_x: number,
-  client_y: number,
-): { x: number; y: number } | null {
-  const ctm = el.getScreenCTM();
-  if (ctm === null) {
-    return null;
-  }
-  const point = new DOMPoint(client_x, client_y);
-  const local = point.matrixTransform(ctm.inverse());
-  return { x: local.x, y: local.y };
-}
-
-//============================================
 // ConceptNode
 //============================================
 export function ConceptNode(props: ConceptNodeProps): JSX.Element {
@@ -165,7 +144,7 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
     e.preventDefault();
     e.stopPropagation();
     const target = e.currentTarget as SVGGElement;
-    const local = client_to_local(target, e.clientX, e.clientY);
+    const local = client_to_svg_point(target, e.clientX, e.clientY);
     if (local === null) {
       return;
     }
@@ -183,7 +162,7 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
     }
     e.preventDefault();
     const target = e.currentTarget as SVGGElement;
-    const local = client_to_local(target, e.clientX, e.clientY);
+    const local = client_to_svg_point(target, e.clientX, e.clientY);
     if (local === null) {
       return;
     }

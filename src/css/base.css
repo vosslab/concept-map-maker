@@ -32,8 +32,27 @@ body {
   display: grid;
   /* Toolbar row auto-grows to fit the ribbon panels (caption + button row)
      instead of clipping them at a fixed 48px; --toolbar-height is the floor. */
-  grid-template-rows: minmax(var(--toolbar-height), auto) 1fr var(--rubric-height);
-  grid-template-columns: 1fr;
+  grid-template-rows: minmax(var(--toolbar-height), auto) minmax(0, 1fr) var(--rubric-height);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   gap: 0;
+}
+
+/* Stack the workspace and let the page scroll when the ribbon wraps. */
+@media screen and (max-width: 768px) {
+  html,
+  body,
+  #app,
+  .app-shell {
+    height: auto;
+  }
+
+  html,
+  body {
+    overflow: visible;
+  }
+
+  .app-shell {
+    grid-template-rows: auto;
+  }
 }
