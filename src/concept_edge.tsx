@@ -13,8 +13,8 @@
 // the path sets edge hover state, and membership in highlighted_triples() swaps
 // the stroke to the accent color and switches to the highlight arrowhead marker.
 
-import type { JSX } from "solid-js";
-import { For, Show } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
 import type { Triple, ThemeShape } from "./types";
@@ -140,7 +140,7 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
 
   // Reactive accessor: wrap the verb into an array of display lines.
   // Returns [] for empty/whitespace verbs (Show guard below handles that case).
-  const lines = (): string[] => wrap_verb_label(props.triple.verb);
+  const lines = createMemo(() => wrap_verb_label(props.triple.verb));
 
   return (
     <g data-edge-id={props.triple.id}>
@@ -187,17 +187,17 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
               dy positions the block: the first line shifts up by half the total
               block height above label_y so the block is centered; each subsequent
               line advances one LABEL_LINE_H_PX below the previous. */}
-          <For each={lines()}>
+          <For each={lines()} keyed={false}>
             {(line, index) => {
               // First line: shift up so the whole block is vertically centered.
               // Subsequent lines: advance one line-height down.
-              const dy =
-                index() === 0
+              const dy = (): string =>
+                index === 0
                   ? `${(-(lines().length - 1) / 2) * LABEL_LINE_H_PX}`
                   : `${LABEL_LINE_H_PX}`;
               return (
-                <tspan x={label_pos().x} dy={dy}>
-                  {line}
+                <tspan x={label_pos().x} dy={dy()}>
+                  {line()}
                 </tspan>
               );
             }}

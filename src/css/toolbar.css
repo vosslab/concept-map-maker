@@ -70,6 +70,45 @@
   color: var(--color-danger);
 }
 
+.toolbar-replacement-dialog {
+  max-inline-size: min(24rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--control-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.toolbar-replacement-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.toolbar-replacement-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.toolbar-replacement-dialog h1 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.toolbar-replacement-dialog p {
+  margin-block: 0.5rem 1rem;
+}
+
+.toolbar-replacement-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gap);
+}
+
+.toolbar-replacement-dialog button {
+  min-block-size: 2.25rem;
+}
+
 /* Icon-only variant: square pad so a single icon does not look cramped. */
 .toolbar-btn-icon {
   padding: 4px 8px;

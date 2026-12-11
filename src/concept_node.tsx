@@ -22,7 +22,7 @@
 // pan/zoom without coupling to the canvas internals.
 
 import { createMemo } from "solid-js";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { SHAPE_REGISTRY, ORIGIN_EMPHASIS } from "./themes";
 import { depth_fill } from "./palettes";
@@ -265,15 +265,15 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
     }
     // capsule: stadium shape with rx = ry = half the node height (fully rounded ends)
     if (shape_spec().is_capsule) {
-      const cap_r = props.box().h / 2;
+      const cap_r = (): number => props.box().h / 2;
       return (
         <rect
           x={props.box().x - props.box().w / 2}
           y={props.box().y - props.box().h / 2}
           width={props.box().w}
           height={props.box().h}
-          rx={cap_r}
-          ry={cap_r}
+          rx={cap_r()}
+          ry={cap_r()}
           fill={fill()}
           stroke={stroke_color()}
           stroke-width={stroke_width()}
@@ -319,15 +319,15 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
     }
     // capsule highlight ring: match the capsule rx = ry = half height, plus RING_PAD
     if (shape_spec().is_capsule) {
-      const cap_r = props.box().h / 2 + RING_PAD;
+      const cap_r = (): number => props.box().h / 2 + RING_PAD;
       return (
         <rect
           x={props.box().x - props.box().w / 2 - RING_PAD}
           y={props.box().y - props.box().h / 2 - RING_PAD}
           width={props.box().w + RING_PAD * 2}
           height={props.box().h + RING_PAD * 2}
-          rx={cap_r}
-          ry={cap_r}
+          rx={cap_r()}
+          ry={cap_r()}
           fill="none"
           stroke={color}
           stroke-width={RING_WIDTH}

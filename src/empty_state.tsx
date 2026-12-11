@@ -6,10 +6,10 @@
 // toolbar and table. It disappears automatically when triples.length > 0.
 
 import { For } from "solid-js";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { AppState } from "./app_state";
 import { TEMPLATES } from "./templates";
-import { load_template } from "./template_actions";
+import { clone_template } from "./template_actions";
 
 //============================================
 // EmptyStateProps
@@ -61,7 +61,7 @@ export function EmptyState(props: EmptyStateProps): JSX.Element {
               class="empty-state-template-btn"
               type="button"
               role="listitem"
-              onClick={() => load_template(props.state, entry)}
+              onClick={() => props.state.replace_document(clone_template(entry))}
             >
               <span class="empty-state-template-label">{entry.label}</span>
               <span class="empty-state-template-desc">{entry.description}</span>

@@ -10,12 +10,16 @@ Written by the toolbar "Save project" button and read by "Open project". Impleme
 
 - Format tag: `"format": "concept-map-maker"`; foreign JSON files are rejected loudly.
 - Schema version: `"version": 1` (the only supported version; unknown versions are rejected).
-- Contents: title, triples, drag position overrides, and theme.
+- Contents: title, triples, drag position overrides, and theme. Each triple has `id`, `from`,
+  `verb`, and `to` string fields. The document has `format`, `version`, `title`, `triples`,
+  `overrides`, and `theme` fields.
 - Stale position overrides (concepts no longer in the triples) are pruned on load.
 - The same JSON shape is the localStorage autosave payload
   (`concept-map-maker:document` slot).
-- Old files that contain a `"definitions"` key are silently accepted; the field is
-  ignored and not round-tripped.
+- Every triple has a nonblank, unique row `id`; row IDs are internal to the document and
+  preserve row identity across edits.
+- Position coordinates must be finite numbers. On load and save, overrides for concepts no
+  longer present in the triples are pruned.
 
 ## Triples CSV (import and export)
 

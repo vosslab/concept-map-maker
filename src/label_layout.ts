@@ -93,11 +93,11 @@ export function compute_label_positions(
     }
     // deterministic lane order: sort the drawn members by edge id so the same
     // input always assigns the same lane index to the same edge
-    const ordered = drawn.slice().sort(compare_edge_id);
+    drawn.sort(compare_edge_id);
     // a lone label (group size one) keeps the original maximum-clearance
     // placement; there is no co-located sibling to lane against
-    if (ordered.length === 1) {
-      const edge = ordered[0];
+    if (drawn.length === 1) {
+      const edge = drawn[0];
       if (edge !== undefined) {
         const geometry = edge_geometry_for(edge, shape, curvatures);
         const pos = place_edge_label(geometry.cubic, edge.verb, obstacles);
@@ -111,10 +111,10 @@ export function compute_label_positions(
     // shared axis is the chord between the pair's two node centers; lanes step
     // perpendicular to it. Using a single axis (not each edge's own normal) is
     // what makes reciprocal edges, which bow to the same physical side, separate.
-    const axis = group_lane_axis(ordered);
-    const lane_offsets = symmetric_lane_offsets(ordered.length);
-    for (let lane = 0; lane < ordered.length; lane += 1) {
-      const edge = ordered[lane];
+    const axis = group_lane_axis(drawn);
+    const lane_offsets = symmetric_lane_offsets(drawn.length);
+    for (let lane = 0; lane < drawn.length; lane += 1) {
+      const edge = drawn[lane];
       const lane_offset = lane_offsets[lane];
       if (edge === undefined || lane_offset === undefined) {
         continue;

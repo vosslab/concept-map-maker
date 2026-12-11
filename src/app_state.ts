@@ -7,13 +7,10 @@
 //
 //   - One createStore<CmapDocument> is the autosave unit and the single source
 //     of document truth.
-//   - One createSignal<HoverState> drives cross-highlighting; it is NOT part of
-//     the document and never triggers layout, autosave, or derivation.
+//   - Hover and cell highlighting are transient and never trigger layout or autosave.
 //   - The derivation chain (concepts -> depths -> validation) and the layout
-//     memo depend ONLY on triples. Drag overrides change render positions, but
-//     layout_by_key is computed from triples alone; render position is resolved
-//     as overrides[key] ?? layout_by_key[key]. This "fix the design, not the
-//     symptom" choice prevents the drag feedback loop that re-runs layout.
+//     memo depend only on triples. A separate memo applies drag overrides to
+//     the positions shared by the canvas and export.
 //   - Autosave is a 500ms-debounced write of the serialized document to a single
 //     localStorage slot. When storage is unavailable or throws, autosave is
 //     disabled and a non-blocking notice is surfaced via autosave_enabled().
@@ -21,13 +18,18 @@
 // Storage is injected (a Pick<Storage, "getItem" | "setItem"> or null) so the
 // whole module is testable headless in node via createRoot.
 
-import { createStore, produce, reconcile } from "solid-js/store";
-import { createSignal, createMemo, createRoot, createEffect } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, createStore, markRaw } from "solid-js";
 import type { Accessor, Setter } from "solid-js";
 
-import { empty_document, parse_document, serialize_document } from "./document_codec";
+import {
+  empty_document,
+  empty_overrides,
+  parse_document,
+  serialize_document,
+} from "./document_codec";
 import { derive_concepts } from "./derive_concepts";
 import type { Concept } from "./derive_concepts";
+import type { NodeBox } from "./edge_geometry";
 import { compute_depths } from "./graph_depth";
 import type { DepthResult } from "./graph_depth";
 import { validate_document } from "./validate_document";
@@ -38,8 +40,6 @@ import type {
   CmapDocument,
   Triple,
   Theme,
-  ThemeShape,
-  ThemePalette,
   Position,
   HoverState,
   ConceptKey,
@@ -78,12 +78,17 @@ export type CellRole = "from" | "to" | "same";
 // real dagre adapter.
 export type ComputeLayoutFn = (triples: Triple[]) => LayoutResult;
 
+type TripleFields = Partial<Omit<Triple, "id">>;
+
 // The full reactive API every component consumes. Signatures here are the
 // stable contract for the component lanes.
 export interface AppState {
   // The reactive document store (read-only view for components; mutate via the
   // action methods below so pruning and autosave stay centralized).
   doc: CmapDocument;
+
+  // Changes on whole-document replacement, even when the new file reuses row IDs.
+  document_generation: Accessor<number>;
 
   // Hover signal accessor and setter for cross-highlighting.
   hover: Accessor<HoverState>;
@@ -95,7 +100,8 @@ export interface AppState {
   validation: Accessor<ValidationItem[]>;
   layout: Accessor<LayoutResult>;
 
-  // Render-position resolution: override if present, else laid-out center.
+  // Effective positions for rendering and export.
+  node_boxes: Accessor<Map<ConceptKey, NodeBox>>;
   node_position: (key: ConceptKey) => Position | null;
 
   // Highlight memos derived from hover + the graph.
@@ -129,32 +135,40 @@ export interface AppState {
   autosave_enabled: Accessor<boolean>;
 
   // Document mutation actions.
-  update_triple: (id: string, patch: Partial<Omit<Triple, "id">>) => void;
-  add_triple: (triple?: Partial<Triple>) => string;
+  update_triple: (id: string, patch: TripleFields) => void;
+  add_triple: (triple?: TripleFields) => string;
   remove_triple: (id: string) => void;
   set_title: (title: string) => void;
   set_theme: (patch: Partial<Theme>) => void;
   set_override: (key: ConceptKey, position: Position) => void;
   replace_document: (next: CmapDocument) => void;
-  bulk_insert_triples: (rows: Array<Partial<Triple>>) => string[];
-  insert_triple_after: (after_index: number, triple?: Partial<Triple>) => string;
+  bulk_insert_triples: (rows: TripleFields[]) => string[];
+  chain_triple: (id: string, to: string) => string | null;
 
   // Dispose the reactive root (tests and teardown).
   dispose: () => void;
 }
 
 //============================================
-// next_id
+// Document ownership
 //============================================
-// Generate a short, collision-resistant id for new triples. Not
-// cryptographic; just needs to be unique within one document session.
-let id_counter = 0;
-function next_id(prefix: string): string {
-  // monotonic counter plus a random suffix avoids collisions across paste bursts
-  id_counter += 1;
-  const random_suffix = Math.random().toString(36).slice(2, 8);
-  const id = `${prefix}_${id_counter}_${random_suffix}`;
-  return id;
+function own_document(source: CmapDocument): CmapDocument {
+  const overrides = empty_overrides();
+  for (const [key, position] of Object.entries(source.overrides)) {
+    overrides[key] = Object.freeze({ ...position });
+  }
+  return {
+    ...source,
+    triples: source.triples.map((triple) => ({ ...triple })),
+    overrides: freeze_overrides(overrides),
+    theme: { ...source.theme },
+  };
+}
+
+// Solid's store proxy reserves __proto__. Replace this dictionary as a unit so
+// that name is available to concepts like any other key.
+function freeze_overrides(overrides: CmapDocument["overrides"]): CmapDocument["overrides"] {
+  return markRaw(Object.freeze(overrides));
 }
 
 //============================================
@@ -171,7 +185,7 @@ export function resolve_node_position(
   layout: LayoutResult,
 ): Position | null {
   // a drag override replaces the rendered position outright
-  const override = overrides[key];
+  const override = Object.hasOwn(overrides, key) ? overrides[key] : undefined;
   if (override !== undefined) {
     return { x: override.x, y: override.y };
   }
@@ -383,23 +397,8 @@ export function create_app_state(
   storage: StorageLike | null,
   compute_layout_fn: ComputeLayoutFn = compute_layout,
 ): AppState {
-  // boot: load and validate the autosave slot before any reactive wiring
   const boot = load_boot_document(storage);
-
-  // dispose handle captured from createRoot so tests and teardown can clean up
-  let dispose_root: () => void = () => {};
-
-  // build the entire reactive graph inside a root so memos/effects have an owner
-  // even in a non-component (node test) context
-  const api = build_state(boot.doc, storage, boot.read_ok, compute_layout_fn, (d) => {
-    dispose_root = d;
-  });
-
-  // splice the captured disposer into the returned API
-  api.dispose = (): void => {
-    dispose_root();
-  };
-  return api;
+  return createRoot((dispose) => build_state(boot, storage, compute_layout_fn, dispose));
 }
 
 //============================================
@@ -408,14 +407,13 @@ export function create_app_state(
 // The reactive body. Separated from create_app_state so the createRoot owner
 // wraps exactly the signal/store/memo/effect graph and nothing else.
 function build_state(
-  initial_doc: CmapDocument,
+  boot: BootResult,
   storage: StorageLike | null,
-  read_ok: boolean,
   compute_layout_fn: ComputeLayoutFn,
-  capture_dispose: (dispose: () => void) => void,
+  dispose: () => void,
 ): AppState {
-  // the document store: the autosave unit and single source of truth
-  const [doc, set_doc] = createStore<CmapDocument>(initial_doc);
+  const [doc, set_doc] = createStore<CmapDocument>(own_document(boot.doc));
+  const [document_generation, set_document_generation] = createSignal(0);
 
   // hover signal: ephemeral, not part of the document, never autosaved
   const [hover, set_hover] = createSignal<HoverState>({
@@ -427,7 +425,7 @@ function build_state(
   // autosave-enabled flag. Starts true only when a real read path exists; a
   // failed write later flips it to false and surfaces the non-blocking notice.
   const [autosave_enabled, set_autosave_enabled] = createSignal<boolean>(
-    storage !== null && read_ok,
+    storage !== null && boot.read_ok,
   );
 
   //--------------------------------------------
@@ -459,6 +457,19 @@ function build_state(
   const node_position = (key: ConceptKey): Position | null => {
     return resolve_node_position(key, doc.overrides, layout());
   };
+
+  const node_boxes = createMemo(() => {
+    const laid_out = layout();
+    const overrides = doc.overrides;
+    const boxes = new Map<ConceptKey, NodeBox>();
+    for (const [key, node] of laid_out.nodes) {
+      const position = resolve_node_position(key, overrides, laid_out);
+      if (position !== null) {
+        boxes.set(key, { ...position, w: node.w, h: node.h });
+      }
+    }
+    return boxes;
+  });
 
   //--------------------------------------------
   // highlight memos (hover-driven)
@@ -542,155 +553,129 @@ function build_state(
   // mutation actions
   //--------------------------------------------
 
-  // update_triple: patch one or more fields of a triple by id.
-  const update_triple = (id: string, patch: Partial<Omit<Triple, "id">>): void => {
-    set_doc(
-      "triples",
-      (t) => t.id === id,
-      produce((triple: Triple) => {
-        // apply only the provided fields, leaving id and others intact
-        if (patch.from !== undefined) triple.from = patch.from;
-        if (patch.verb !== undefined) triple.verb = patch.verb;
-        if (patch.to !== undefined) triple.to = patch.to;
-      }),
-    );
-  };
+  // The counter keeps generated IDs unique. Reserve imported IDs because an
+  // open file can already contain IDs generated by a previous session.
+  let last_triple_number = 0;
+  let imported_ids = new Set(boot.doc.triples.map((triple) => triple.id));
 
-  // add_triple: append a triple (optionally pre-filled) and return its id.
-  const add_triple = (triple?: Partial<Triple>): string => {
-    const id = triple?.id ?? next_id("t");
-    const row: Triple = {
-      id,
-      from: triple?.from ?? "",
-      verb: triple?.verb ?? "",
-      to: triple?.to ?? "",
-    };
-    set_doc("triples", doc.triples.length, row);
-    return id;
-  };
+  function make_triple(fields: TripleFields = {}): Triple {
+    let id: string;
+    do {
+      last_triple_number += 1;
+      id = `t_${last_triple_number}`;
+    } while (imported_ids.has(id));
+    return { id, from: fields.from ?? "", verb: fields.verb ?? "", to: fields.to ?? "" };
+  }
 
-  // remove_triple: drop a triple by id.
-  const remove_triple = (id: string): void => {
-    set_doc(
-      "triples",
-      doc.triples.filter((t) => t.id !== id),
-    );
-  };
-
-  // set_title: rename the document.
-  const set_title = (title: string): void => {
-    set_doc("title", title);
-  };
-
-  // set_theme: patch shape and/or palette.
-  const set_theme = (patch: Partial<Theme>): void => {
-    if (patch.shape !== undefined) {
-      const shape: ThemeShape = patch.shape;
-      set_doc("theme", "shape", shape);
-    }
-    if (patch.palette !== undefined) {
-      const palette: ThemePalette = patch.palette;
-      set_doc("theme", "palette", palette);
-    }
-  };
-
-  // set_override: record a drag-adjusted position for a concept key. This writes
-  // to overrides only; it must never disturb the triples reference, so layout
-  // does not recompute.
-  const set_override = (key: ConceptKey, position: Position): void => {
-    set_doc("overrides", key, { x: position.x, y: position.y });
-  };
-
-  // replace_document: swap the entire working document (open-file / new-doc).
-  // reconcile keeps fine-grained reactivity stable across the swap.
-  const replace_document = (next: CmapDocument): void => {
-    set_doc(reconcile(next));
-  };
-
-  // insert_triple_after: insert a single triple directly after the given row
-  // index and return its id. Used by the chain button to insert a row with a
-  // pre-filled "from" directly below the source row.
-  const insert_triple_after = (after_index: number, triple?: Partial<Triple>): string => {
-    const id = triple?.id ?? next_id("t");
-    const row: Triple = {
-      id,
-      from: triple?.from ?? "",
-      verb: triple?.verb ?? "",
-      to: triple?.to ?? "",
-    };
-    set_doc("triples", (current) => {
-      // Insert at after_index + 1; clamp to end if out of range.
-      const insert_at = Math.min(after_index + 1, current.length);
-      const next = [...current];
-      next.splice(insert_at, 0, row);
-      return next;
+  const update_triple = (id: string, patch: TripleFields): void => {
+    set_doc((draft) => {
+      const triple = draft.triples.find((row) => row.id === id);
+      if (triple === undefined) return;
+      if (patch.from !== undefined) triple.from = patch.from;
+      if (patch.verb !== undefined) triple.verb = patch.verb;
+      if (patch.to !== undefined) triple.to = patch.to;
     });
-    return id;
   };
 
-  // bulk_insert_triples: append many rows at once (spreadsheet paste). Returns
-  // the new ids in order. Single store write so layout/derivation recompute once.
-  const bulk_insert_triples = (rows: Array<Partial<Triple>>): string[] => {
-    const new_rows: Triple[] = rows.map((r) => ({
-      id: r.id ?? next_id("t"),
-      from: r.from ?? "",
-      verb: r.verb ?? "",
-      to: r.to ?? "",
-    }));
-    set_doc("triples", (current) => [...current, ...new_rows]);
-    return new_rows.map((r) => r.id);
+  const add_triple = (fields?: TripleFields): string => {
+    const row = make_triple(fields);
+    set_doc((draft) => {
+      draft.triples.push(row);
+    });
+    return row.id;
+  };
+
+  const remove_triple = (id: string): void => {
+    set_doc((draft) => {
+      const index = draft.triples.findIndex((row) => row.id === id);
+      if (index !== -1) draft.triples.splice(index, 1);
+    });
+  };
+
+  const set_title = (title: string): void => {
+    set_doc((draft) => {
+      draft.title = title;
+    });
+  };
+
+  const set_theme = (patch: Partial<Theme>): void => {
+    set_doc((draft) => {
+      if (patch.shape !== undefined) draft.theme.shape = patch.shape;
+      if (patch.palette !== undefined) draft.theme.palette = patch.palette;
+    });
+  };
+
+  const set_override = (key: ConceptKey, position: Position): void => {
+    set_doc((draft) => {
+      const previous = draft.overrides[key];
+      if (previous?.x === position.x && previous.y === position.y) return;
+      const overrides = Object.assign(empty_overrides(), draft.overrides);
+      overrides[key] = Object.freeze({ ...position });
+      draft.overrides = freeze_overrides(overrides);
+    });
+  };
+
+  const replace_document = (next: CmapDocument): void => {
+    const replacement = own_document(next);
+    imported_ids = new Set(replacement.triples.map((triple) => triple.id));
+    set_doc(() => replacement);
+    set_document_generation((generation) => generation + 1);
+    set_hover({ source: null, tripleId: null, conceptKey: null });
+    set_focused_concept(null);
+    set_hovered_concept(null);
+  };
+
+  const chain_triple = (id: string, to: string): string | null => {
+    if (to.trim() === "") return null;
+    let inserted_id: string | null = null;
+    set_doc((draft) => {
+      const index = draft.triples.findIndex((row) => row.id === id);
+      const source = draft.triples[index];
+      if (source === undefined) return;
+      source.to = to;
+      const row = make_triple({ from: to });
+      draft.triples.splice(index + 1, 0, row);
+      inserted_id = row.id;
+    });
+    return inserted_id;
+  };
+
+  const bulk_insert_triples = (rows: TripleFields[]): string[] => {
+    const new_rows = rows.map(make_triple);
+    set_doc((draft) => {
+      for (const row of new_rows) {
+        draft.triples.push(row);
+      }
+    });
+    return new_rows.map((row) => row.id);
   };
 
   //--------------------------------------------
   // autosave (500ms debounced, single slot)
   //--------------------------------------------
 
-  // pending debounce timer handle; null when no write is queued
-  let autosave_timer: ReturnType<typeof setTimeout> | null = null;
-  // the most recent serialized payload waiting to be flushed
-  let pending_payload: string | null = null;
+  createEffect(
+    () => (autosave_enabled() ? serialize_document(doc) : null),
+    (payload) => {
+      if (payload === null) return;
+      const timer = setTimeout(() => {
+        if (!attempt_storage_write(storage, payload)) set_autosave_enabled(false);
+      }, AUTOSAVE_DEBOUNCE_MS);
+      return (): void => clearTimeout(timer);
+    },
+    { defer: true },
+  );
 
-  // perform the actual write of the queued payload. A failing write (quota,
-  // blocked storage) disables autosave and surfaces the notice via the flag
-  // instead of throwing.
-  const flush_autosave = (): void => {
-    autosave_timer = null;
-    if (storage === null || pending_payload === null) {
-      return;
-    }
-    const json_text = pending_payload;
-    pending_payload = null;
-    // a failed write disables autosave so the UI can show a non-blocking notice
-    const ok = attempt_storage_write(storage, json_text);
-    if (!ok) {
-      set_autosave_enabled(false);
-    }
-  };
-
-  // schedule_autosave: queue a serialized payload and debounce the write so a
-  // burst of edits collapses to one save. Serialization happens in the tracking
-  // context (the effect), so the document is read deeply and every field change
-  // schedules a save.
-  const schedule_autosave = (json_text: string): void => {
-    if (storage === null) {
-      return;
-    }
-    pending_payload = json_text;
-    if (autosave_timer !== null) {
-      clearTimeout(autosave_timer);
-    }
-    autosave_timer = setTimeout(flush_autosave, AUTOSAVE_DEBOUNCE_MS);
-  };
-
-  // assemble the API object; dispose is spliced in by create_app_state
   const api: AppState = {
     doc,
+    document_generation,
     hover,
     set_hover,
     concepts,
     depths,
     validation,
     layout,
+    node_boxes,
     node_position,
     highlighted_triples,
     highlighted_concepts,
@@ -708,32 +693,9 @@ function build_state(
     set_override,
     replace_document,
     bulk_insert_triples,
-    insert_triple_after,
-    dispose: () => {},
+    chain_triple,
+    dispose,
   };
-
-  // wire the document-change autosave effect inside a createRoot so it has an
-  // owner outside of any component. Reading every autosaved field below makes
-  // this effect re-run on any document mutation; hover and layout are NOT read
-  // here, so they never schedule a save. The effect skips its very first run so
-  // boot-loading the document does not immediately re-save it.
-  createRoot((dispose) => {
-    capture_dispose(dispose);
-    let first_run = true;
-    createEffect(() => {
-      // serialize inside the tracking context so every document field (title,
-      // triples, overrides, theme) is read deeply: any mutation to the autosaved
-      // document re-runs this effect. Hover and layout are NOT read here, so
-      // they never schedule a save.
-      const json_text = serialize_document(doc);
-      // skip the initial run: a freshly booted document does not need re-saving
-      if (first_run) {
-        first_run = false;
-        return;
-      }
-      schedule_autosave(json_text);
-    });
-  });
 
   return api;
 }

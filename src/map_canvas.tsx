@@ -17,8 +17,8 @@
 // Pan/zoom/reset (ephemeral, never saved): wheel zooms around the cursor,
 // dragging the background pans, double-click resets to the identity view.
 
-import type { JSX } from "solid-js";
-import { For, createMemo, createSignal } from "solid-js";
+import { For, createMemo, createSignal, onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
 import type { ConceptKey, Triple } from "./types";
@@ -29,13 +29,9 @@ import type { RouteEdge } from "./edge_routing";
 import { compute_route_curvatures } from "./edge_routing";
 import type { LabelEdgeInput } from "./label_layout";
 import { compute_label_positions } from "./label_layout";
-import { effective_extent } from "./map_bounds";
+import { effective_extent, MAP_PADDING } from "./map_bounds";
 import { ConceptEdge, ARROW_MARKER_ID, ARROW_HIGHLIGHT_MARKER_ID } from "./concept_edge";
 import { map_is_dark } from "./ui_theme";
-
-// Padding (in map units) added around the laid-out content when computing the
-// initial viewBox, so bubbles and arrowheads near the edge are not clipped.
-const VIEWBOX_PADDING = 48;
 
 // Zoom limits and the multiplicative step applied per wheel notch.
 const MIN_SCALE = 0.2;
@@ -67,26 +63,6 @@ export interface MapCanvasProps {
   state: AppState;
   node_slot?: (key: ConceptKey, box: () => NodeBox) => JSX.Element;
   svg_ref?: (el: SVGSVGElement) => void;
-}
-
-//============================================
-// build_node_boxes
-//============================================
-// Resolve every laid-out concept to a render-positioned NodeBox: the rendered
-// center comes from node_position (drag override or layout center) and width and
-// height come from the layout node. Concepts without a resolved position are
-// skipped so partial rows never produce NaN geometry.
-function build_node_boxes(state: AppState): Map<ConceptKey, NodeBox> {
-  const boxes = new Map<ConceptKey, NodeBox>();
-  for (const [key, node] of state.layout().nodes) {
-    const position = state.node_position(key);
-    // a concept with no override and no layout slot has nowhere to draw
-    if (position === null) {
-      continue;
-    }
-    boxes.set(key, { x: position.x, y: position.y, w: node.w, h: node.h });
-  }
-  return boxes;
 }
 
 //============================================
@@ -182,11 +158,8 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   let last_client_x = 0;
   let last_client_y = 0;
 
-  // resolved render boxes for every placed concept (override or layout center).
-  // A memo so the SAME map object is reused while inputs are unchanged and a
-  // single fresh map is produced per drag move; this keeps node_keys() stable
-  // (===) so <For> patches each node <g> in place instead of recreating it.
-  const node_boxes = createMemo(() => build_node_boxes(props.state));
+  // Share the same effective boxes with export. Node identity is its concept key.
+  const node_boxes = (): Map<ConceptKey, NodeBox> => props.state.node_boxes();
   // the box map's keyset, used to key the nodes <For> by stable ConceptKey
   const node_keys = (): ConceptKey[] => Array.from(node_boxes().keys());
   // every rendered node box, fed to the centralized label placement pass as the
@@ -204,7 +177,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // the initial (untransformed) viewBox from the rendered extent plus padding;
   // the viewport <g> transform pans/zooms within this fixed coordinate space
   const view_box = (): string => {
-    const extent = effective_extent(node_boxes(), props.state.doc.overrides, VIEWBOX_PADDING);
+    const extent = effective_extent(node_boxes(), MAP_PADDING);
     return `${extent.min_x} ${extent.min_y} ${extent.width} ${extent.height}`;
   };
 
@@ -217,7 +190,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
 
   // curvature per rendered triple, assigned over exactly the drawn edge set so
   // bidirectional pairs bow apart and duplicates fan out
-  const edges = (): RenderableEdge[] => renderable_edges(props.state.doc.triples, node_boxes());
+  const edges = createMemo(() => renderable_edges(props.state.doc.triples, node_boxes()));
   // base curvature per rendered edge: assign_curvatures encodes the
   // bidirectional/duplicate fanning relationship over exactly the drawn set
   const base_curvatures = (): Map<string, number> => {
@@ -244,13 +217,14 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // the drawn edge curvature and the label placement pass, so a routed edge bows
   // and its label sits on the bowed curve. Reactive: reads live node_boxes, so a
   // drag re-runs routing and re-places labels in step (override-aware).
-  const curvatures = (): Map<string, number> =>
+  const curvatures = createMemo((): Map<string, number> =>
     compute_route_curvatures(
       route_inputs(),
       node_boxes(),
       props.state.doc.theme.shape,
       base_curvatures(),
-    );
+    ),
+  );
 
   // minimal per-edge inputs for the centralized label placement pass, built from
   // the rendered edge set in stable array order (the placement priority order).
@@ -269,13 +243,14 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // set so labels avoid both node bubbles and each other. Reactive: reads the
   // live node_boxes (via node_box_list) and curvatures, so a drag re-runs the
   // pass and every label re-places (override-aware).
-  const label_positions = (): Map<string, Point> =>
+  const label_positions = createMemo((): Map<string, Point> =>
     compute_label_positions(
       edge_inputs(),
       node_box_list(),
       props.state.doc.theme.shape,
       curvatures(),
-    );
+    ),
+  );
 
   //--------------------------------------------
   // interaction handlers (ephemeral viewport)
@@ -350,13 +325,15 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
     set_viewport({ scale: 1, tx: 0, ty: 0 });
   };
 
-  // capture the svg element and forward it to the caller's ref callback once
+  // Capture the element immediately and publish it once the canvas has mounted.
   const set_svg = (el: SVGSVGElement): void => {
     svg_el = el;
-    if (props.svg_ref !== undefined) {
-      props.svg_ref(el);
-    }
   };
+  onSettled(() => {
+    if (svg_el !== undefined) {
+      props.svg_ref?.(svg_el);
+    }
+  });
 
   return (
     <svg
@@ -405,19 +382,20 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
           recover untransformed map coordinates; keep all content inside it. */}
       <g data-viewport transform={viewport_transform()}>
         {/* Edges first so bubbles paint on top of arrowhead tails. */}
-        <For each={edges()}>
+        <For each={edges()} keyed={(edge) => edge.triple.id}>
           {(edge) => (
             <ConceptEdge
               state={props.state}
-              triple={edge.triple}
-              curvature={curvatures().get(edge.triple.id) ?? 0}
-              from_box={edge.from_box}
-              to_box={edge.to_box}
+              triple={edge().triple}
+              curvature={curvatures().get(edge().triple.id) ?? 0}
+              from_box={edge().from_box}
+              to_box={edge().to_box}
               // the pass contains every non-empty-verb edge; an empty-verb edge
               // has no entry, and ConceptEdge renders no label for it (Show
               // guard), so the endpoint-midpoint fallback is never drawn
               label_pos={
-                label_positions().get(edge.triple.id) ?? edge_midpoint(edge.from_box, edge.to_box)
+                label_positions().get(edge().triple.id) ??
+                edge_midpoint(edge().from_box, edge().to_box)
               }
             />
           )}
@@ -429,11 +407,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
             // node_keys is the boxes map's own keyset; the entry is present for
             // this row's lifetime (non-null asserted, repo-idiomatic)
             const box = (): NodeBox => node_boxes().get(key)!;
-            const slot = props.node_slot;
-            if (slot !== undefined) {
-              return slot(key, box);
-            }
-            return default_node(key, box);
+            return <>{(props.node_slot ?? default_node)(key, box)}</>;
           }}
         </For>
       </g>

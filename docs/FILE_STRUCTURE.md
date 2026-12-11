@@ -4,7 +4,7 @@
 
 ```text
 concept-map-maker/
-+- src/                    # SolidJS + TypeScript app source
++- src/                    # Solid 2 + TypeScript app source
 +- pipeline/               # esbuild build scripts
 +- tests/                  # node unit tests, Playwright specs, Python hygiene tests
 +- tools/                  # standalone helper scripts (html_to_pdf.mjs)
@@ -15,13 +15,13 @@ concept-map-maker/
 +- run_web_server.sh       # build then serve dist/ locally
 +- run_playwright_tests.sh # build (if needed) and run Playwright suite
 +- check_codebase.sh       # typecheck + lint + format + node test gate
-+- run_walkthrough_demo.sh # build then play a scripted walkthrough demo
++- devel/                    # includes run_walkthrough_demo.sh walkthrough entry point
 +- source_me.sh            # Python environment bootstrap
 +- package.json            # npm scripts and dependencies
 +- playwright.config.ts    # Playwright configuration
 +- tsconfig.json           # app typecheck config
 +- tsconfig.lint.json      # wider typecheck config (tests, tools, pipeline)
-+- eslint.config.js        # ESLint flat config
++- .oxlintrc.json          # Oxlint configuration
 +- Brewfile, pip_requirements*.txt  # system and Python dependency manifests
 +- README.md, AGENTS.md, CLAUDE.md, VERSION, REPO_TYPE
 +- LICENSE.MIT.md, LICENSE.CC-BY-4.0.md
@@ -31,8 +31,9 @@ concept-map-maker/
 
 ### src/
 
-SolidJS + TypeScript application source. Vite (via esbuild) bundles `src/main.tsx` as the
-entry point. All CSS is imported from `src/style.css` (a barrel of `@import` lines).
+Solid 2 + TypeScript application source. esbuild bundles `src/main.tsx` as the entry point,
+using the maintained `@solidjs/compiler` for JSX. All CSS is linked through `src/style.css`
+(a barrel of `@import` lines).
 
 Components (`.tsx`):
 - [src/app.tsx](../src/app.tsx), [src/toolbar.tsx](../src/toolbar.tsx)
@@ -78,8 +79,8 @@ Codecs and export:
 Static assets:
 - [src/index.html](../src/index.html) - HTML shell; includes an inline script that sets
   `data-ui-theme` on `<html>` before paint to prevent theme flash
-- [src/style.css](../src/style.css) - barrel of `@import` statements (not processed by Vite
-  directly; copied verbatim into `dist/` by the build script)
+- [src/style.css](../src/style.css) - barrel of `@import` statements copied into `dist/` by the
+  build script
 
 CSS modules under [src/css/](../src/css/):
 - `tokens.css` - `:root` design tokens + `[data-ui-theme="dark"]` override block
@@ -100,7 +101,7 @@ See [CODE_ARCHITECTURE.md](CODE_ARCHITECTURE.md) for how these fit together.
   [tests/playwright/helpers.ts](../tests/playwright/helpers.ts); run via
   [run_playwright_tests.sh](../run_playwright_tests.sh).
 - `tests/playwright/walkthrough_demo.mts` - standalone scripted walkthrough demo
-  (not a Playwright spec); invoked via `run_walkthrough_demo.sh`.
+  (not a Playwright spec); invoked via [devel/run_walkthrough_demo.sh](../devel/run_walkthrough_demo.sh).
 - `tests/playwright/walkthrough_data/` - data fixtures for the walkthrough demo
   (for example `honeybees_triples.json`, the default dataset).
 - `tests/test_*.py` - Python hygiene pytest suite (whitespace, indentation, ASCII,
@@ -144,7 +145,7 @@ All `vendor/` paths are excluded from pytest hygiene scans via `tests/conftest.p
   reused across runs)
 - `node_modules/`, `package-lock.json` - npm dependencies
 - `test-results/`, `playwright-report/`, `blob-report/`, `coverage/` - test outputs
-- `*.tsbuildinfo`, `.eslintcache`, `.prettiercache` - tool caches
+- `*.tsbuildinfo`, `.oxlintcache`, `.prettiercache` - tool caches
 - `_temp*` files and `report_*.txt` - scratch and hygiene-report files
 
 ## Documentation map

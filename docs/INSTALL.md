@@ -6,7 +6,7 @@ install, only a browser pointed at the built page.
 
 ## Requirements
 
-- Node.js with `npm` (for example `brew install node`).
+- Node.js 26 LTS with `npm` (for example `brew install node`).
 - Python 3.12 for the local web server and developer hygiene tests
   (`run_web_server.sh` uses `python3 -m http.server`).
 - Python dev tools for the pytest suite are listed in
@@ -19,10 +19,12 @@ install, only a browser pointed at the built page.
 bash devel/setup_typescript.sh
 ```
 
-This runs `npm install` against [../package.json](../package.json) (TypeScript, esbuild,
-SolidJS, ESLint, Prettier, tsx, Playwright).
+This installs dependencies from [../package.json](../package.json), including Solid 2, the
+maintained `@solidjs/compiler`, esbuild, TypeScript 7, Oxlint with typed checks, Prettier, tsx,
+and Playwright.
 
-For a clean reproducible install (CI / GitHub Pages uses this form):
+For a clean reproducible install (GitHub Pages CI uses Node 26, `actions/setup-node@v7`,
+`npm ci --no-audit`, and the production build):
 
 ```bash
 npm ci
@@ -40,7 +42,8 @@ bash devel/setup_playwright.sh
 bash build_github_pages.sh
 ```
 
-Produces the production bundle in `dist/`. Run once after install before serving.
+Produces the production bundle in `dist/`. The build uses esbuild with the maintained `@solidjs/compiler` through the existing ESM
+`dist/` build process; it does not use Vite or Babel. Run once after install before serving.
 
 ## Serve locally
 
@@ -57,7 +60,7 @@ Serves `dist/` via Python's `http.server`. Open the URL printed in the terminal
 bash check_codebase.sh
 ```
 
-Exits 0 with a PASS summary (typecheck, lint, format check, node unit tests).
+Exits 0 with a PASS summary (typecheck, Oxlint, format check, node unit tests).
 
 Browser tests (requires Playwright install step above):
 
@@ -65,8 +68,7 @@ Browser tests (requires Playwright install step above):
 bash run_playwright_tests.sh
 ```
 
-## Known gaps
+## Python hygiene tools
 
-- [ ] Document the pip install command for the dev tools once a repo-standard
-  command is confirmed (pip_requirements-dev.txt exists; Brewfile and
-  pip_requirements.txt are currently empty).
+The optional Python hygiene suite uses Python 3.12. Its packages are listed in
+[../pip_requirements-dev.txt](../pip_requirements-dev.txt).

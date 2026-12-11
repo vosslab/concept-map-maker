@@ -5,7 +5,7 @@
 // Uses the chain button when a triple's "from" matches the previous triple's "to".
 //
 // Usage (via shell wrapper):
-//   bash run_walkthrough_demo.sh [--data <path>] [--speed <ms>] [--headed] [--build]
+//   bash devel/run_walkthrough_demo.sh [--data <path>] [--speed <ms>] [--headed] [--build]
 //
 // Direct usage (dist/ must already exist):
 //   npx tsx tests/playwright/walkthrough_demo.mts [args]
@@ -237,7 +237,7 @@ async function run_demo(args: DemoArgs): Promise<void> {
   const dist_dir = path.join(repo_root, "dist");
   if (!fs.existsSync(path.join(dist_dir, "index.html"))) {
     throw new Error(
-      `dist/index.html not found. Run 'bash build_github_pages.sh' first, or pass --build to run_walkthrough_demo.sh.`,
+      `dist/index.html not found. Run 'bash build_github_pages.sh' first, or pass --build to devel/run_walkthrough_demo.sh.`,
     );
   }
 

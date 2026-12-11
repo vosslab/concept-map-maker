@@ -1,4 +1,4 @@
-/* map.css - map pane, map pane header, theme picker controls, and empty-state panel */
+/* map.css - map pane, theme picker, movement controls, and empty-state panel */
 
 /* ============================================================
    Map pane (~60% remaining width)
@@ -56,6 +56,71 @@
   border-radius: var(--control-radius);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+.map-move-controls,
+.map-move-directions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-move-controls {
+  position: relative;
+  margin-block: var(--gap);
+  font-size: 0.8rem;
+}
+
+.map-move-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.map-move-controls :is(select, button) {
+  min-block-size: max(24px, 1.75rem);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--control-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+}
+
+.map-move-controls select {
+  min-inline-size: 0;
+  max-inline-size: 14rem;
+  font-size: inherit;
+}
+
+.map-move-directions button {
+  min-inline-size: max(24px, 1.75rem);
+  font-size: 1rem;
+}
+
+.map-move-directions button:disabled {
+  opacity: 0.5;
+}
+
+.map-move-controls :is(select, button):focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 1px;
+}
+
+.map-move-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media print {
+  .map-move-controls {
+    display: none;
+  }
 }
 
 /* ============================================================

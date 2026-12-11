@@ -6,49 +6,17 @@ import assert from "node:assert/strict";
 
 import { parse_document, serialize_document } from "../src/document_codec.ts";
 import { TEMPLATES } from "../src/templates.ts";
-import { load_template } from "../src/template_actions.ts";
+import { clone_template } from "../src/template_actions.ts";
 import { concept_key } from "../src/types.ts";
 
-//============================================
-// load_template overwrite guard
-//============================================
-// Exercise the injectable confirm_fn seam so the guard is covered without a
-// browser. A minimal stub state stands in for AppState: load_template only reads
-// doc.triples and calls replace_document.
-
-test("load_template replaces without prompting when the map is empty", () => {
-  let replaced = null;
-  let confirm_calls = 0;
-  const state = { doc: { triples: [] }, replace_document: (next) => (replaced = next) };
-  load_template(state, TEMPLATES[0], () => {
-    confirm_calls += 1;
-    return false;
-  });
-  // Empty map: no confirm prompt, document is replaced.
-  assert.equal(confirm_calls, 0);
-  assert.ok(replaced !== null);
-});
-
-test("load_template leaves a non-empty map unchanged when confirm is canceled", () => {
-  let replaced = null;
-  const state = {
-    doc: { triples: [{ id: "x", from: "A", verb: "v", to: "B" }] },
-    replace_document: (next) => (replaced = next),
-  };
-  load_template(state, TEMPLATES[0], () => false);
-  assert.equal(replaced, null);
-});
-
-test("load_template replaces a non-empty map when confirm is accepted", () => {
-  let replaced = null;
-  const state = {
-    doc: { triples: [{ id: "x", from: "A", verb: "v", to: "B" }] },
-    replace_document: (next) => (replaced = next),
-  };
-  load_template(state, TEMPLATES[0], () => true);
-  assert.ok(replaced !== null);
-  // The replaced document is a codec clone carrying the template title.
-  assert.equal(replaced.title, TEMPLATES[0].doc.title);
+test("clone_template creates independent editable documents", () => {
+  const entry = TEMPLATES[0];
+  const first = clone_template(entry);
+  const second = clone_template(entry);
+  assert.deepEqual(first, second);
+  first.triples[0].from = "Changed concept";
+  assert.equal(second.triples[0].from, entry.doc.triples[0].from);
+  assert.notEqual(first.triples[0].from, entry.doc.triples[0].from);
 });
 
 //============================================
@@ -70,21 +38,13 @@ test("TEMPLATES entry ids are unique", () => {
 //============================================
 
 for (const entry of TEMPLATES) {
-  test(`${entry.id}: round-trips through serialize/parse without throwing`, () => {
-    // parse_document(serialize_document(doc)) must not throw
+  test(`${entry.id}: round-trips through serialize/parse`, () => {
     const restored = parse_document(serialize_document(entry.doc));
-    // restored doc retains the same title as the original
-    assert.equal(restored.title, entry.doc.title);
+    assert.deepEqual(restored, entry.doc);
   });
 
   test(`${entry.id}: triples is non-empty`, () => {
     assert.ok(entry.doc.triples.length > 0);
-  });
-
-  test(`${entry.id}: all triple ids are unique`, () => {
-    const triple_ids = entry.doc.triples.map((t) => t.id);
-    const unique_triple_ids = new Set(triple_ids);
-    assert.equal(unique_triple_ids.size, triple_ids.length);
   });
 
   test(`${entry.id}: concept_key dedup yields more than one concept`, () => {

@@ -4,12 +4,12 @@
 // The proposition preview line is rendered in a fixed-height slot OUTSIDE the row
 // by TriplesTable so row height never changes on focus/blur.
 
-import { createMemo, createSignal, onCleanup } from "solid-js";
-import type { JSX } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Triple } from "./types";
 import { concept_key } from "./types";
 import type { AppState, CellRole } from "./app_state";
-import { ConceptAutocomplete } from "./concept_autocomplete";
+import { ConceptAutocomplete, match_concept } from "./concept_autocomplete";
 
 //============================================
 // TripleRowProps
@@ -19,25 +19,9 @@ export interface TripleRowProps {
   triple: Triple;
   row_index: number;
   state: AppState;
-  // Callback: the Enter key pressed in this row (to move focus down / add row)
-  on_enter: (row_index: number) => void;
-  // Called when this row gains focus (passes row_index) or loses focus
-  // (passes null). The parent uses this to display the preview sentence in a
-  // fixed-height slot outside the rows list.
-  on_focus_change: (row_index: number | null) => void;
-  // Called to expose the to-cell's synchronous commit function to the parent.
-  // The parent stores this and calls it in onPointerDown on "+ Add row" and the
-  // chain button so drafts are committed before new rows are inserted.
-  expose_to_commit: (fn: () => void) => void;
-  // Called on unmount so the parent can remove the stale entry from its
-  // to_commit_fns map. Prevents the map from growing unboundedly as rows are
-  // deleted and re-added.
-  remove_to_commit: () => void;
-  // Called when the chain button is clicked (row's "to" concept is the seed).
-  on_chain: (row_index: number) => void;
-  // Called when the verb input commits (blur). The parent refreshes its
-  // commit-time verb-width snapshot so the verb column resizes on commit only,
-  // never per keystroke.
+  on_enter: (row_id: string) => void;
+  on_focus_change: (row_id: string | null) => void;
+  on_chain: (row_id: string, to: string) => void;
   on_verb_commit: () => void;
 }
 
@@ -46,48 +30,42 @@ export interface TripleRowProps {
 //============================================
 
 export function TripleRow(props: TripleRowProps): JSX.Element {
-  // Tracks the current draft text in the to-cell so chain_enabled reacts to
-  // typed text even before the blur timer commits it to the store.
-  const [to_draft, set_to_draft] = createSignal(props.triple.to);
+  const [from_draft, set_from_draft] = createSignal(() => props.triple.from);
+  const [to_draft, set_to_draft] = createSignal(() => props.triple.to);
+  const chain_enabled = (): boolean => to_draft().trim().length > 0;
+  let to_cell: HTMLSpanElement | undefined;
 
-  // Remove this row's entry from the parent's to_commit_fns map on unmount.
-  // Keeps the map tidy and prevents a deleted row's closure from being called
-  // if focus bookkeeping briefly returns a stale index.
-  // Delete-while-focused guard: if this row was focused when deleted, clear the
-  // focus channel -- but only when the focused concept belongs to this row
-  // (matches from or to committed value). This prevents a bulk re-render from
-  // stomping focus that legitimately belongs to a surviving row.
-  onCleanup(() => {
-    props.remove_to_commit();
-    // Use focused_concept (not active_concept) so we only clear the focus
-    // channel -- never accidentally clear when hover alone matches this row.
-    const current_focus = props.state.focused_concept();
-    const from_key = concept_key(props.triple.from);
-    const to_key = concept_key(props.triple.to);
-    const focused_here =
-      current_focus !== null && (current_focus === from_key || current_focus === to_key);
-    if (focused_here) {
-      props.state.set_cell_focus(null);
+  function handle_keydown(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229) {
+      return;
     }
-  });
-
-  // Whether the chain button should be enabled: "to" must be non-empty.
-  // Uses draft text so the button enables as soon as the user starts typing.
-  const chain_enabled = createMemo(
-    (): boolean => to_draft().trim().length > 0 || props.triple.to.trim().length > 0,
-  );
-
-  // Handle keydown for Tab (native) and Enter (custom: move down / add row).
-  function handle_keydown(e: KeyboardEvent): void {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      // Enter is a verb commit point: refresh the autosize snapshot before
-      // focus moves to the next row.
-      props.on_verb_commit();
-      props.on_enter(props.row_index);
+    if (event.key === "Enter") {
+      event.preventDefault();
+      props.on_enter(props.triple.id);
     }
-    // Tab is handled natively by the browser; no override needed.
   }
+
+  // Keep focus on the destination input until the click can save and chain it together.
+  function preserve_to_focus(event: MouseEvent): void {
+    if (event.button === 0 && to_cell?.contains(document.activeElement)) {
+      event.preventDefault();
+    }
+  }
+
+  function handle_chain(): void {
+    const draft = to_draft();
+    const to = match_concept(draft, props.state.concepts())?.label ?? draft;
+    set_to_draft(to);
+    props.on_chain(props.triple.id, to);
+  }
+
+  const handle_delete: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (event) => {
+    if (event.currentTarget.closest(".triple-row")?.contains(document.activeElement)) {
+      props.state.set_cell_focus(null);
+      props.on_focus_change(null);
+    }
+    props.state.remove_triple(props.triple.id);
+  };
 
   // Hover handlers wire into app_state cross-highlight signal.
   function handle_mouse_enter(): void {
@@ -98,26 +76,18 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
     props.state.set_hover({ source: null, tripleId: null, conceptKey: null });
   }
 
-  // Verb input change handler: commits a field update immediately (fine-grained)
-  // so the live preview reflects typing. Column autosize does NOT key off this;
-  // it refreshes only on a verb commit (blur / Enter) via on_verb_commit.
-  function on_verb_input(e: InputEvent): void {
-    const value = (e.currentTarget as HTMLInputElement).value;
-    props.state.update_triple(props.triple.id, { verb: value });
-  }
+  // Verb edits update the preview while the table keeps its last committed width.
+  const on_verb_input: JSX.EventHandler<HTMLInputElement, InputEvent> = (event) => {
+    props.state.update_triple(props.triple.id, { verb: event.currentTarget.value });
+  };
 
-  // Verb commit: blur is the commit point for column autosize. Notify the parent
-  // so it refreshes its verb-width snapshot at commit time, not per keystroke.
-  function on_verb_blur(): void {
-    props.on_verb_commit();
-  }
-
-  // on_commit handlers for ConceptAutocomplete from/to cells.
   function on_from_commit(value: string): void {
+    set_from_draft(value);
     props.state.update_triple(props.triple.id, { from: value });
   }
 
   function on_to_commit(value: string): void {
+    set_to_draft(value);
     props.state.update_triple(props.triple.id, { to: value });
   }
 
@@ -172,8 +142,6 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
     const role = props.state.cell_classification().get(key);
     return role ?? null;
   }
-  // Memoize so classList re-evaluates only when cell_classification or this
-  // cell's own committed value actually changes, not on every render tick.
   const from_role = createMemo((): CellRole | null => cell_role(props.triple.from));
   const to_role = createMemo((): CellRole | null => cell_role(props.triple.to));
 
@@ -184,35 +152,38 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
 
   return (
     <div
-      class="triple-row"
-      classList={{ highlighted: is_highlighted() }}
+      class={["triple-row", { highlighted: is_highlighted() }]}
+      data-triple-id={props.triple.id}
       onMouseEnter={handle_mouse_enter}
       onMouseLeave={handle_mouse_leave}
       onFocusIn={() => {
         // Notify parent so it can show this row's preview in the fixed slot.
-        props.on_focus_change(props.row_index);
+        props.on_focus_change(props.triple.id);
       }}
       onFocusOut={on_row_focus_out}
     >
       {/* From cell - ConceptAutocomplete with from tint */}
       <span
-        class="triple-cell triple-cell-from"
-        classList={{
-          "cell-from": from_role() === "from",
-          "cell-to": from_role() === "to",
-          "cell-same": from_role() === "same",
-        }}
+        class={[
+          "triple-cell triple-cell-from",
+          {
+            "cell-from": from_role() === "from",
+            "cell-to": from_role() === "to",
+            "cell-same": from_role() === "same",
+          },
+        ]}
         onFocusIn={on_from_focus_in}
         onMouseEnter={on_from_mouse_enter}
         onMouseLeave={on_cell_mouse_leave}
       >
         <ConceptAutocomplete
-          value={props.triple.from}
-          concepts={props.state.concepts}
+          value={from_draft()}
+          committed_value={props.triple.from}
+          concepts={props.state.concepts()}
+          on_draft_change={set_from_draft}
           on_commit={on_from_commit}
           aria_label={`Row ${row_num()} from concept`}
           tint_var="var(--from-tint)"
-          title={props.triple.from}
         />
       </span>
 
@@ -230,7 +201,7 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
         value={props.triple.verb}
         onInput={on_verb_input}
         onKeyDown={handle_keydown}
-        onBlur={on_verb_blur}
+        onBlur={() => props.on_verb_commit()}
       />
 
       {/* Arrow glyph between verb and to */}
@@ -240,25 +211,29 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
 
       {/* To cell - ConceptAutocomplete with to tint */}
       <span
-        class="triple-cell triple-cell-to"
-        classList={{
-          "cell-from": to_role() === "from",
-          "cell-to": to_role() === "to",
-          "cell-same": to_role() === "same",
+        ref={(element) => {
+          to_cell = element;
         }}
+        class={[
+          "triple-cell triple-cell-to",
+          {
+            "cell-from": to_role() === "from",
+            "cell-to": to_role() === "to",
+            "cell-same": to_role() === "same",
+          },
+        ]}
         onFocusIn={on_to_focus_in}
         onMouseEnter={on_to_mouse_enter}
         onMouseLeave={on_cell_mouse_leave}
       >
         <ConceptAutocomplete
-          value={props.triple.to}
-          concepts={props.state.concepts}
+          value={to_draft()}
+          committed_value={props.triple.to}
+          concepts={props.state.concepts()}
           on_commit={on_to_commit}
           aria_label={`Row ${row_num()} to concept`}
           tint_var="var(--to-tint)"
-          expose_commit={props.expose_to_commit}
           on_draft_change={set_to_draft}
-          title={props.triple.to}
         />
       </span>
 
@@ -267,7 +242,7 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
         class="triple-delete-btn"
         type="button"
         aria-label={`Delete row ${row_num()}`}
-        onClick={() => props.state.remove_triple(props.triple.id)}
+        onClick={handle_delete}
       >
         &#10005;
       </button>
@@ -283,7 +258,8 @@ export function TripleRow(props: TripleRowProps): JSX.Element {
             : "Add a points-to concept first."
         }
         disabled={!chain_enabled()}
-        onClick={() => props.on_chain(props.row_index)}
+        onMouseDown={preserve_to_focus}
+        onClick={handle_chain}
       >
         &#8627;
       </button>

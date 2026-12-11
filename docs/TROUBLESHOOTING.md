@@ -6,17 +6,17 @@ Known issues, fixes, and debugging steps for Concept Map Maker.
 
 ### `npx tsc --noEmit` fails with missing type declarations
 
-Run `npm install` to restore node_modules, then retry. If the problem persists,
+Run `npm ci` to restore the locked node_modules, then retry. If the problem persists,
 check that `tsconfig.json` includes the file being flagged.
 
-### `check_codebase.sh` fails on format check
+### `check_codebase.sh` reports lint or format errors
 
-Run `npm run format:write` to auto-format all TypeScript/JS files, then recheck
-with `bash check_codebase.sh`.
+Run `npm run format:write` to format TypeScript/JS files. For Oxlint findings, fix the
+reported source issues, then recheck with `bash check_codebase.sh`.
 
 ### Playwright tests fail with "browser not installed"
 
-Run `./devel/setup_playwright.sh` (or `npm run setup:playwright`) to install the
+Run `bash devel/setup_playwright.sh` (or `npm run setup:playwright`) to install the
 Playwright browser binaries. See [docs/INSTALL.md](INSTALL.md).
 
 ### `dist/` is missing after build

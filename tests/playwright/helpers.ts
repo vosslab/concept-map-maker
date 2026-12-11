@@ -1,30 +1,12 @@
-// helpers.ts - shared Playwright helpers for concept-map-maker specs.
-//
-// Provides a reusable enter_triple function used across multiple spec files so
-// each spec stays focused on the behavior it verifies.
-//
-// Interactions:
-//   - from/to cells: ConceptAutocomplete inputs (blur commits after 150ms).
-//   - verb cells: plain inputs (Enter calls on_enter which adds the next row).
-//   - The app starts empty; callers must add at least the first row before
-//     calling enter_triple for row 1.
-
+import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-
-// Settle time after pressing Enter in the verb cell. The enter handler calls
-// requestAnimationFrame for focus; add a small buffer for the frame to resolve.
-const ENTER_SETTLE_MS = 200;
-
-// Settle time for the ConceptAutocomplete blur timer (150ms) plus render frame.
-const BLUR_SETTLE_MS = 250;
+import { concept_key } from "../../src/types";
 
 //============================================
 // enter_triple
 //============================================
-// Type from, verb, and to into an existing row (row_num is 1-based).
-// Pressing Enter in the verb cell triggers the row enter handler: if the row is
-// last, the handler adds a new blank row, so the caller does NOT need to click
-// "+ Add row" before calling enter_triple for the next row number.
+// Fill an existing row. Enter in its verb field advances to the next row and
+// adds a blank row if needed. Tab commits each concept as it leaves the field.
 export async function enter_triple(
   page: Page,
   row_num: number,
@@ -35,26 +17,19 @@ export async function enter_triple(
   const from_input = page.getByLabel(`Row ${row_num} from concept`);
   const verb_input = page.getByLabel(`Row ${row_num} verb phrase`);
   const to_input = page.getByLabel(`Row ${row_num} to concept`);
+  const next_row = page.getByLabel(`Row ${row_num + 1} from concept`);
 
-  // From cell: type, Escape to close the dropdown, Tab to advance.
-  await from_input.click();
-  await from_input.pressSequentially(from_text);
-  // Escape closes autocomplete without committing; Tab triggers blur->commit.
-  await page.keyboard.press("Escape");
+  await from_input.fill(from_text);
   await from_input.press("Tab");
+  await expect(verb_input).toBeFocused();
 
-  // Verb cell: plain input (no autocomplete). Enter fires the row enter handler.
-  await verb_input.pressSequentially(verb_text);
-  // Enter on the last row adds a new blank row and moves focus.
+  await verb_input.fill(verb_text);
   await verb_input.press("Enter");
-  // Wait for requestAnimationFrame + render to settle.
-  await page.waitForTimeout(ENTER_SETTLE_MS);
+  await expect(next_row).toBeFocused();
 
-  // To cell: type then Escape to close dropdown, Tab to commit via blur.
-  await to_input.click();
-  await to_input.pressSequentially(to_text);
-  await page.keyboard.press("Escape");
+  await to_input.fill(to_text);
   await to_input.press("Tab");
-  // Wait for the 150ms blur timer in ConceptAutocomplete to fire.
-  await page.waitForTimeout(BLUR_SETTLE_MS);
+  await expect
+    .poll(async () => concept_key((await to_input.getAttribute("title")) ?? ""))
+    .toBe(concept_key(to_text));
 }

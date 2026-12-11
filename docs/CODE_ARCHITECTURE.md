@@ -29,7 +29,9 @@ and autosaves to localStorage. There is no backend; the production build is a st
   asserts `dist/vendor/fontawesome/fa-solid-900.woff2` exists before reporting success.
 - [src/triples_table.tsx](../src/triples_table.tsx) and
   [src/triple_row.tsx](../src/triple_row.tsx) - spreadsheet UI for triples, including
-  paste-from-Excel handling.
+  paste-from-Excel handling. Rows own uncommitted cell drafts and report focus changes;
+  [src/app_state.ts](../src/app_state.ts) owns committed document state and focus/hover
+  highlighting.
 - [src/rubric_panel.tsx](../src/rubric_panel.tsx) - live rubric checklist; clicking a row
   flashes the first offending element.
 - [src/concept_autocomplete.tsx](../src/concept_autocomplete.tsx) - concept-label
@@ -76,8 +78,9 @@ color values for edges, arrowheads, and node borders/labels.
 
 - [src/app_state.ts](../src/app_state.ts) - central reactive store. Holds the
   `CmapDocument` store (title, triples, drag overrides, theme), an ephemeral
-  hover signal, derivation memos, mutation actions, and a debounced (500 ms) autosave
-  effect that writes to localStorage. Also exposes the per-cell active-concept
+  focus/hover state, derivation memos, mutation actions, and a debounced autosave
+  effect that writes to localStorage. Geometry derivation reads triples only; rendered
+  positions resolve to a stored drag override when present, otherwise the derived layout. Also exposes the per-cell active-concept
   highlighting API: `active_concept` (focus wins over hover), `cell_classification`
   (one `Map<ConceptKey, CellRole>` per active-concept change), `set_cell_focus` /
   `set_cell_hover`, `focused_concept`, and the `CellRole` type ("same" / "from" / "to").
@@ -125,8 +128,8 @@ color values for edges, arrowheads, and node borders/labels.
 
 ### Styles
 
-- [src/style.css](../src/style.css) - barrel file of `@import` statements; Vite bundles
-  all seven CSS modules in cascade order.
+- [src/style.css](../src/style.css) - barrel file of `@import` statements; the browser loads
+  the CSS modules in cascade order.
 - [src/css/tokens.css](../src/css/tokens.css) - `:root` design tokens plus the
   `[data-ui-theme="dark"]` override block (UI light/dark theming via CSS custom properties).
 - [src/css/base.css](../src/css/base.css) - global resets and body layout.
@@ -160,16 +163,15 @@ color values for edges, arrowheads, and node borders/labels.
   `dist/`, type-checks, runs [pipeline/build.mjs](../pipeline/build.mjs), copies
   `src/index.html` and `src/style.css` into `dist/`, writes `dist/.nojekyll`.
 - [pipeline/build.mjs](../pipeline/build.mjs) - esbuild bundler (entry `src/main.tsx`,
-  ESM, minified, sourcemap, esbuild-plugin-solid for JSX); also provides a watch/serve
-  mode.
+  ESM, minified, sourcemap) using the maintained `@solidjs/compiler` for JSX; also provides
+  a watch/serve mode.
 - [run_web_server.sh](../run_web_server.sh) - builds, then serves `dist/` with
   `python3 -m http.server` on a random port.
 
 ## Testing and verification
 
-- [check_codebase.sh](../check_codebase.sh) - the gate: tsc typecheck (app + lint
-  configs), ESLint (zero warnings), Prettier check, and node unit tests
-  (`node --import tsx --test tests/test_*.mjs`).
+- [check_codebase.sh](../check_codebase.sh) - the gate: TypeScript 7 typecheck, Oxlint typed
+  checks, Prettier check, and node unit tests (`node --import tsx --test tests/test_*.mjs`).
 - `tests/test_*.mjs` - node unit tests for the pure modules (codecs, layout, depth,
   validation, bounds, themes).
 - `tests/playwright/*.spec.ts` - browser E2E run via

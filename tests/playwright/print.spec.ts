@@ -1,45 +1,38 @@
-// print.spec.ts - smoke test that the Print button calls window.print.
-//
-// Stubs window.print via page.addInitScript so the stub is in place before any
-// app code runs. The stub records how many times print was called. After clicking
-// the "Print" button, we assert the stub was called exactly once.
-//
-// This is a smoke test: it does not verify the print stylesheet or the printed
-// content; it verifies that the toolbar's Print button invokes window.print
-// without throwing. Browser print preview cannot be inspected programmatically.
+// The toolbar's print action (src/toolbar.tsx) invokes window.print.
+// The map's SVG arrow (src/concept_edge.tsx and src/map_canvas.tsx) reflects
+// the print theme synchronously around the browser's print events.
 
 import { test, expect } from "@playwright/test";
 
-test("Print button calls window.print once", async ({ page }) => {
-  // Stub window.print BEFORE the app initializes. addInitScript runs on every
-  // new document, so it fires before any script in the page.
-  await page.addInitScript(() => {
+const ARROW_PATH_SELECTOR = "#cmap-arrow path";
+
+test("Print uses the light map colors and restores the screen theme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript((arrow_selector) => {
     let call_count = 0;
-    // Override print and expose a counter the test can read.
     window.print = (): void => {
-      call_count += 1;
+      const { dataset } = document.documentElement;
+      dataset.printCallCount = String(++call_count);
+      window.dispatchEvent(new Event("beforeprint"));
+      dataset.printFill = document.querySelector(arrow_selector)?.getAttribute("fill") ?? "";
+      window.dispatchEvent(new Event("afterprint"));
+      dataset.restoredFill = document.querySelector(arrow_selector)?.getAttribute("fill") ?? "";
     };
-    // Expose the count via a property the test can read via evaluate.
-    Object.defineProperty(window, "__print_call_count__", {
-      get: () => call_count,
-    });
-  });
+  }, ARROW_PATH_SELECTOR);
 
   await page.goto("/");
+  const html = page.locator("html");
+  const arrow_path = page.locator(ARROW_PATH_SELECTOR);
+  await expect(arrow_path).toHaveAttribute("fill", /.+/);
+  const light_fill = (await arrow_path.getAttribute("fill")) ?? "";
 
-  // Verify the stub is in place and starts at zero.
-  const initial_count = await page.evaluate(() => {
-    return (window as unknown as { __print_call_count__: number }).__print_call_count__;
-  });
-  expect(initial_count).toBe(0);
+  await page.getByRole("button", { name: /Appearance: light/ }).click();
+  await expect(arrow_path).not.toHaveAttribute("fill", light_fill);
+  const dark_fill = (await arrow_path.getAttribute("fill")) ?? "";
 
-  // Click the Print button (aria-label from toolbar.tsx: "Print concept map").
   await page.getByRole("button", { name: "Print concept map" }).click();
-  await page.waitForTimeout(100);
-
-  // The stub should have been called exactly once.
-  const after_count = await page.evaluate(() => {
-    return (window as unknown as { __print_call_count__: number }).__print_call_count__;
-  });
-  expect(after_count).toBe(1);
+  await expect(html).toHaveAttribute("data-print-call-count", "1");
+  await expect(html).toHaveAttribute("data-print-fill", light_fill);
+  await expect(html).toHaveAttribute("data-restored-fill", dark_fill);
+  await expect(arrow_path).toHaveAttribute("fill", dark_fill);
 });

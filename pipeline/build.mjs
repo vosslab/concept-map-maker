@@ -1,25 +1,61 @@
 // pipeline/build.mjs - esbuild JS API bundler for the Concept Map Maker app.
 //
-// Uses esbuild-plugin-solid (Babel transform) to compile SolidJS JSX.
+// Uses the Solid compiler to transform the application's TSX for the DOM.
 // The esbuild CLI does not support plugins, so the JS API is required.
 //
 // Usage:
-//   node pipeline/build.mjs           # one-shot production build (minified)
-//   node pipeline/build.mjs --watch   # watch + serve mode (no minify, port 3000)
+//   node pipeline/build.mjs [entry]   # one-shot production build (minified)
+//   node pipeline/build.mjs --watch   # watch + serve mode (no minify)
 //
 // Outputs: dist/main.js, dist/main.js.map, dist/index.html, dist/style.css,
 //          dist/.nojekyll
 
-import * as esbuild from "esbuild";
-import { solidPlugin } from "esbuild-plugin-solid";
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { Buffer } from "node:buffer";
+import fs from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { transformAsync } from "@solidjs/compiler";
+import { build, context } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const SRC = path.join(ROOT, "src");
 
 const watch = process.argv.includes("--watch");
+const entry = watch ? "src/main.tsx" : (process.argv[2] ?? "src/main.tsx");
+
+/** @type {import("esbuild").Plugin} */
+const solid = {
+  name: "solid",
+  setup(build_context) {
+    build_context.onLoad({ filter: /\.tsx$/, namespace: "file" }, async function load_tsx(args) {
+      const relative = path.relative(SRC, args.path);
+      if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        return undefined;
+      }
+
+      const source = await readFile(args.path, "utf8");
+      const { code, map } = await transformAsync(source, {
+        filename: args.path,
+        generate: "dom",
+        sourceMap: true,
+      });
+      if (!map) {
+        throw new Error(`Missing Solid compiler source map for ${args.path}`);
+      }
+
+      // esbuild composes the compiler's inline map into the final bundle map.
+      const inline_map = Buffer.from(map).toString("base64");
+      return {
+        contents: `${code}\n//# sourceMappingURL=data:application/json;base64,${inline_map}`,
+        loader: "ts",
+        resolveDir: path.dirname(args.path),
+        watchFiles: [args.path],
+      };
+    });
+  },
+};
 
 // Recursively copy a source directory into a destination directory.
 function copy_dir(src_dir, dest_dir) {
@@ -63,29 +99,29 @@ function copy_assets() {
 
 /** @type {import("esbuild").BuildOptions} */
 const shared_options = {
-  entryPoints: [path.join(ROOT, "src", "main.tsx")],
+  entryPoints: [path.resolve(ROOT, entry)],
   bundle: true,
   format: "esm",
   target: "es2020",
   platform: "browser",
   outfile: path.join(ROOT, "dist", "main.js"),
   sourcemap: true,
-  plugins: [solidPlugin()],
+  plugins: [solid],
 };
 
 if (watch) {
   // Watch + serve mode: no minification, live rebuild on file changes.
-  const ctx = await esbuild.context({
+  const ctx = await context({
     ...shared_options,
     minify: false,
   });
   await ctx.watch();
-  const { host, port } = await ctx.serve({ servedir: path.join(ROOT, "dist") });
+  const { hosts, port } = await ctx.serve({ servedir: path.join(ROOT, "dist") });
   copy_assets();
-  console.log(`Serving http://${host}:${port}/`);
+  process.stdout.write(`Serving http://${hosts[0]}:${port}/\n`);
 } else {
   // One-shot production build.
-  await esbuild.build({
+  await build({
     ...shared_options,
     minify: true,
   });

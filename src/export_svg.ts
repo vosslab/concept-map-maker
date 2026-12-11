@@ -2,47 +2,23 @@
 //
 // Browser-only module. All three exported functions operate on a live
 // SVGSVGElement (the ref exposed by MapCanvas via props.svg_ref) and an
-// AppState. They are imported by the toolbar package; do NOT import Solid
-// reactive primitives here -- this module runs after reactivity has settled.
+// AppState. Flush the live map's reactive SVG attributes before capturing it.
 //
 // Exported for the toolbar SVG/PNG download buttons:
 //   export_svg_text(svg, state): Promise<string>
 //   download_svg(svg, state, filename): Promise<void>
 //   download_png(svg, state, filename, scale?): Promise<void>
 
-import type { AppState } from "./app_state";
-import type { ConceptKey } from "./types";
-import type { NodeBox } from "./edge_geometry";
-import { effective_extent } from "./map_bounds";
-import { set_exporting_light } from "./ui_theme";
+import { flush } from "solid-js";
 
-// Padding added around the rendered extent in the exported viewBox so labels
-// and arrowheads near the edge are not clipped.
-const EXPORT_PADDING = 48;
+import type { AppState } from "./app_state";
+import { effective_extent, MAP_PADDING } from "./map_bounds";
+import type { MapExtent } from "./map_bounds";
+import { set_exporting_light } from "./ui_theme";
 
 // Maximum pixel dimension for PNG raster output on either axis. Images larger
 // than this are scaled down to stay within the cap on both dimensions.
 const PNG_MAX_DIM = 8000;
-
-//============================================
-// build_export_node_boxes
-//============================================
-// Convert the layout nodes map (LayoutNode has x, y, w, h keyed by
-// ConceptKey) to a NodeBox map that effective_extent can consume. Applies
-// drag overrides: the rendered center is the override when present, else the
-// layout center.
-function build_export_node_boxes(state: AppState): Map<ConceptKey, NodeBox> {
-  const boxes = new Map<ConceptKey, NodeBox>();
-  for (const [key, node] of state.layout().nodes) {
-    const position = state.node_position(key);
-    // concepts without a resolved position are skipped (no override, no layout)
-    if (position === null) {
-      continue;
-    }
-    boxes.set(key, { x: position.x, y: position.y, w: node.w, h: node.h });
-  }
-  return boxes;
-}
 
 //============================================
 // strip_interactive_attrs
@@ -84,44 +60,28 @@ function strip_interactive_attrs(root: Element): void {
 }
 
 //============================================
-// export_svg_text
+// build_svg_snapshot
 //============================================
-// Produce a standalone SVG string from the live canvas.
-//
-// Steps:
-//   1. Clear hover state so the clone captures neutral (non-hover) styling.
-//   2. Await a microtask so Solid reactivity can flush the hover change.
-//   3. Clone the canvas SVG via deep cloneNode.
-//   4. Find the <g data-viewport> in the clone and remove its transform
-//      attribute so the exported coordinates are untransformed map coords.
-//   5. Strip interactive data-*/class/cursor/style attributes from the tree.
-//   6. Compute the rendered extent via effective_extent and set viewBox,
-//      width, and height on the clone's root element.
-//   7. Serialize with XMLSerializer and prepend the XML declaration + xmlns.
-export async function export_svg_text(svg: SVGSVGElement, state: AppState): Promise<string> {
-  // clear hover so the export captures neutral styling
-  state.set_hover({ source: null, tripleId: null, conceptKey: null });
-  // force the map color accessors to resolve LIGHT for the duration of the
-  // snapshot so the exported file stays self-contained and authored-light even
-  // when the on-screen theme is dark. Reset in the finally below so the live map
-  // returns to its current theme afterward.
-  set_exporting_light(true);
-
-  // clone inside a try so the force-light flag is always released, even if the
-  // clone or any DOM read throws
+// Capture light, neutral styling and bounds from the same committed canvas.
+function build_svg_snapshot(
+  svg: SVGSVGElement,
+  state: AppState,
+): { svg_text: string; extent: MapExtent } {
+  // Commit any pending interaction before saving the live presentation state.
+  flush();
+  const previous_hover = state.hover();
+  const previous_light_override = set_exporting_light(true);
   let clone: SVGSVGElement;
+  let extent: MapExtent;
   try {
-    // let Solid reactivity flush both the hover clear and the force-light flag
-    // into the live DOM before we snapshot it
-    await Promise.resolve();
-
-    // deep-clone the live SVG; this snapshot is what we mutate and export. The
-    // live DOM now carries light inline colors because the flush above repainted
-    // the reactive color accessors under exporting_light = true.
+    state.set_hover({ source: null, tripleId: null, conceptKey: null });
+    flush();
     clone = svg.cloneNode(true) as SVGSVGElement;
+    extent = effective_extent(state.node_boxes(), MAP_PADDING);
   } finally {
-    // release the override so the on-screen map repaints back to its theme
-    set_exporting_light(false);
+    set_exporting_light(previous_light_override);
+    state.set_hover(previous_hover);
+    flush();
   }
 
   // find the single <g data-viewport> in the clone and strip its transform
@@ -134,26 +94,29 @@ export async function export_svg_text(svg: SVGSVGElement, state: AppState): Prom
   // remove all interactive / presentation-mode attributes from every element
   strip_interactive_attrs(clone);
 
-  // compute the rendered extent using override-aware node positions
-  const boxes = build_export_node_boxes(state);
-  const extent = effective_extent(boxes, state.doc.overrides, EXPORT_PADDING);
-
   // set viewBox, width, and height on the clone root so it opens standalone
   const view_box = `${extent.min_x} ${extent.min_y} ${extent.width} ${extent.height}`;
   clone.setAttribute("viewBox", view_box);
   clone.setAttribute("width", String(extent.width));
   clone.setAttribute("height", String(extent.height));
 
-  // ensure the SVG namespace is declared so standalone viewers accept it
-  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+  // Declare XML namespaces in their own namespace to avoid duplicate xmlns
+  // attributes when XMLSerializer supplies the SVG element's namespace.
+  const xmlns = "http://www.w3.org/2000/xmlns/";
+  clone.setAttributeNS(xmlns, "xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttributeNS(xmlns, "xmlns:xlink", "http://www.w3.org/1999/xlink");
 
   // serialize to a string and prepend the XML declaration
   const serializer = new XMLSerializer();
   const svg_body = serializer.serializeToString(clone);
   const xml_decl = '<?xml version="1.0" encoding="UTF-8"?>\n';
   const svg_text = xml_decl + svg_body;
-  return svg_text;
+  return { svg_text, extent };
+}
+
+// Return a standalone SVG string for download or reuse by another caller.
+export async function export_svg_text(svg: SVGSVGElement, state: AppState): Promise<string> {
+  return build_svg_snapshot(svg, state).svg_text;
 }
 
 //============================================
@@ -201,18 +164,14 @@ export async function download_svg(
 // so we stay within browser canvas limits.
 //
 // Explicit width/height attributes on the SVG element are required for Safari
-// to render the image correctly; export_svg_text already sets them.
+// to render the image correctly; build_svg_snapshot sets them.
 export async function download_png(
   svg: SVGSVGElement,
   state: AppState,
   filename: string,
   scale: number = 2,
 ): Promise<void> {
-  const svg_text = await export_svg_text(svg, state);
-
-  // parse the extent so we know the natural pixel dimensions
-  const boxes = build_export_node_boxes(state);
-  const extent = effective_extent(boxes, state.doc.overrides, EXPORT_PADDING);
+  const { svg_text, extent } = build_svg_snapshot(svg, state);
 
   // apply scale and cap to the maximum raster dimension on either axis
   const raw_w = extent.width * scale;

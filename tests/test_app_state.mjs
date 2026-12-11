@@ -1,22 +1,27 @@
 // Behavior tests for the reactive state module (src/app_state.ts).
 // Run: node --import tsx --test tests/test_app_state.mjs
-//
-// Reactive primitives (createStore/createMemo/createEffect) require Solid's
-// development build, which node only resolves under an export-condition flag the
-// test harness does not pass. So the testable contract is proven at the function
-// level: app_state extracts every memo body and the boot/autosave decisions into
-// exported pure helpers (resolve_node_position, compute_highlighted_triples,
-// compute_highlighted_concepts, load_boot_document, attempt_storage_write). The
-// reactive memos in app_state are thin wrappers over these helpers, so testing
-// the helpers proves the layout/highlight/position/autosave contracts directly,
-// independent of which Solid build is loaded.
 
-import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
 
-import { createRoot } from "solid-js";
+import { compute_layout } from "../src/layout_graph.ts";
 
-import {
+// Solid's server export does not run effect callbacks. Load the client build
+// for this test file so assertions exercise the same state lifecycle as the app.
+const solid_client_hook = registerHooks({
+  resolve(specifier, context, next_resolve) {
+    if (specifier !== "solid-js" && specifier !== "@solidjs/signals") {
+      return next_resolve(specifier, context);
+    }
+    return next_resolve(specifier, {
+      ...context,
+      conditions: [...context.conditions, "browser", "development"],
+    });
+  },
+});
+const { createRoot, flush } = await import("solid-js");
+const {
   create_app_state,
   resolve_node_position,
   compute_highlighted_triples,
@@ -24,8 +29,8 @@ import {
   compute_cell_classification,
   load_boot_document,
   attempt_storage_write,
-} from "../src/app_state.ts";
-import { compute_layout } from "../src/layout_graph.ts";
+} = await import("../src/app_state.ts");
+solid_client_hook.deregister();
 
 //============================================
 // test helpers
@@ -35,6 +40,7 @@ import { compute_layout } from "../src/layout_graph.ts";
 // throw so the over-quota / blocked-storage path can be exercised.
 function make_fake_storage(initial) {
   const store = new Map();
+  const writes = [];
   if (initial !== undefined) {
     for (const [k, v] of Object.entries(initial)) {
       store.set(k, v);
@@ -43,6 +49,7 @@ function make_fake_storage(initial) {
   let throw_on_set = false;
   let throw_on_get = false;
   return {
+    writes,
     getItem(key) {
       if (throw_on_get) {
         throw new Error("storage blocked");
@@ -50,6 +57,7 @@ function make_fake_storage(initial) {
       return store.has(key) ? store.get(key) : null;
     },
     setItem(key, value) {
+      writes.push(value);
       if (throw_on_set) {
         throw new Error("quota exceeded");
       }
@@ -87,25 +95,39 @@ const honeybee_triples = [
 // layout contract: depends ONLY on triples
 //============================================
 
-test("layout is a pure function of triples, never of overrides", () => {
-  // the layout memo body is compute_layout(doc.triples). The render position
-  // rule re-introduces overrides AFTER layout. So changing an override cannot
-  // reach layout: same triples -> identical layout coordinates regardless of
-  // any override values.
-  const a = compute_layout(honeybee_triples);
-  const b = compute_layout(honeybee_triples);
-  // determinism: identical triples produce identical coordinates
-  for (const key of a.nodes.keys()) {
-    assert.deepEqual(a.nodes.get(key), b.nodes.get(key));
-  }
-  // resolve_node_position merges an override on top of the SAME layout object,
-  // proving overrides are applied at render-position resolution, not in layout
-  const dragged = resolve_node_position("bee", { bee: { x: 1000, y: 2000 } }, a);
-  assert.deepEqual(dragged, { x: 1000, y: 2000 });
-  // the layout object itself is untouched by that override
-  const laid = a.nodes.get("bee");
-  assert.ok(laid !== undefined);
-  assert.notEqual(laid.x, 1000);
+test("hover and drag leave layout and triple derivations unchanged", (context) => {
+  let layouts = 0;
+  const state = create_app_state(null, (triples) => {
+    layouts += 1;
+    return compute_layout(triples);
+  });
+  context.after(state.dispose);
+
+  const row_id = state.add_triple({ from: "__proto__", verb: "makes", to: "Honey" });
+  flush();
+  const before = state.node_boxes().get("__proto__");
+  assert.ok(before);
+  const concepts = state.concepts();
+  const depths = state.depths();
+  const validation = state.validation();
+  const layouts_before_drag = layouts;
+
+  state.set_hover({ source: "row", tripleId: row_id, conceptKey: null });
+  state.set_override("__proto__", { x: 1000, y: 2000 });
+  flush();
+
+  assert.deepEqual([...state.highlighted_triples()], [row_id]);
+  assert.deepEqual(state.node_boxes().get("__proto__"), { ...before, x: 1000, y: 2000 });
+  assert.deepEqual(state.doc.overrides.__proto__, { x: 1000, y: 2000 });
+  assert.equal(layouts, layouts_before_drag);
+  assert.equal(state.concepts(), concepts);
+  assert.equal(state.depths(), depths);
+  assert.equal(state.validation(), validation);
+
+  state.update_triple(row_id, { to: "Wax" });
+  flush();
+  assert.equal(layouts, layouts_before_drag + 1);
+  assert.ok(state.node_boxes().has("wax"));
 });
 
 //============================================
@@ -279,30 +301,122 @@ test("attempt_storage_write reports failure for a null storage", () => {
 // reactive wiring smoke
 //============================================
 
-test("create_app_state wires the full API without throwing and exposes boot state", () => {
-  // construct the whole reactive graph (store + signal + memos + autosave effect)
-  // inside a root and confirm the API surface is present and the booted document
-  // flowed through. This guards against a wiring crash at construction time.
-  createRoot((dispose) => {
-    const api = create_app_state(make_fake_storage({ [SLOT_KEY]: valid_stored_json() }));
-    // the booted document is on the store
-    assert.equal(api.doc.title, "Stored map");
-    // a valid read path leaves autosave enabled
-    assert.equal(api.autosave_enabled(), true);
-    api.dispose();
-    dispose();
-  });
+test("chaining commits the destination and inserts after its source without replacing rows", (context) => {
+  const state = create_app_state(null);
+  context.after(state.dispose);
+  const next = JSON.parse(valid_stored_json());
+  next.triples = [{ ...honeybee_triples[0], id: "t_1" }, honeybee_triples[1]];
+  state.replace_document(next);
+  flush();
+  const first = state.doc.triples[0];
+  const second = state.doc.triples[1];
+
+  const inserted = state.chain_triple(first.id, "  Pollen  ");
+  const pasted_ids = state.bulk_insert_triples([{ id: first.id, from: "Honey" }, { from: "Wax" }]);
+  assert.ok(inserted);
+  assert.equal(state.chain_triple(first.id, "  "), null);
+  assert.equal(state.chain_triple("missing", "Honey"), null);
+  flush();
+
+  assert.equal(state.doc.triples[0], first);
+  assert.equal(first.to, "  Pollen  ");
+  assert.equal(state.doc.triples[1].id, inserted);
+  assert.equal(state.doc.triples[1].from, first.to);
+  assert.equal(state.doc.triples[2], second);
+  assert.deepEqual(
+    state.doc.triples.map((triple) => triple.id),
+    [first.id, inserted, second.id, ...pasted_ids],
+  );
+  assert.equal(new Set(state.doc.triples.map((triple) => triple.id)).size, 5);
+
+  state.remove_triple(first.id);
+  flush();
+  assert.equal(state.doc.triples[1], second);
 });
 
-test("a null-storage app boots with autosave disabled but a usable API", () => {
-  createRoot((dispose) => {
-    const api = create_app_state(null);
-    assert.equal(api.autosave_enabled(), false);
-    // derived surface is callable on the empty boot document
-    assert.equal(api.concepts().length, 0);
-    api.dispose();
-    dispose();
-  });
+test("document replacement resets transient state even when a row ID is reused", (context) => {
+  const state = create_app_state(null);
+  context.after(state.dispose);
+  const original_id = state.add_triple({ from: "Bee", verb: "makes", to: "Honey" });
+  state.set_hover({ source: "row", tripleId: original_id, conceptKey: null });
+  state.set_cell_focus("Bee");
+  state.set_cell_hover("Honey");
+  flush();
+  const previous_row = state.doc.triples[0];
+  const previous_generation = state.document_generation();
+  assert.equal(state.active_concept(), "bee");
+  assert.equal(state.autosave_enabled(), false);
+
+  const next = JSON.parse(valid_stored_json());
+  next.triples[0].id = original_id;
+  next.triples[0].from = "Wasps";
+  state.replace_document(next);
+  next.triples[0].from = "Ants";
+  flush();
+
+  assert.notEqual(state.doc.triples[0], previous_row);
+  assert.equal(state.doc.triples[0].id, original_id);
+  assert.equal(state.doc.triples[0].from, "Wasps");
+  assert.equal(state.document_generation(), previous_generation + 1);
+  assert.equal(state.hover().source, null);
+  assert.equal(state.active_concept(), null);
+});
+
+test("autosave debounces edits and cancels the pending write on parent disposal", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const storage = make_fake_storage({ [SLOT_KEY]: valid_stored_json() });
+  const app = createRoot((dispose) => ({ state: create_app_state(storage), dispose }));
+  context.after(app.dispose);
+  const { state } = app;
+  flush();
+  assert.equal(state.doc.title, "Stored map");
+  assert.equal(state.autosave_enabled(), true);
+  state.set_hover({ source: "node", tripleId: null, conceptKey: "bee" });
+  flush();
+  context.mock.timers.tick(500);
+  assert.deepEqual(storage.writes, []);
+
+  state.set_title("Edited map");
+  state.set_override("bee", { x: 42, y: -10 });
+  flush();
+  context.mock.timers.tick(300);
+  state.update_triple("t1", { verb: "produces" });
+  flush();
+  context.mock.timers.tick(499);
+  assert.deepEqual(storage.writes, []);
+  context.mock.timers.tick(1);
+  assert.equal(storage.writes.length, 1);
+  const saved = JSON.parse(storage.writes[0]);
+  assert.equal(saved.title, "Edited map");
+  assert.equal(saved.triples[0].verb, "produces");
+  assert.deepEqual(saved.overrides.bee, { x: 42, y: -10 });
+
+  state.set_title("Disposed before the debounce ends");
+  flush();
+  app.dispose();
+  context.mock.timers.tick(500);
+  assert.equal(storage.writes.length, 1);
+});
+
+test("a storage write failure disables subsequent autosaves", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const storage = make_fake_storage();
+  storage.set_throw_on_set(true);
+  const state = create_app_state(storage);
+  context.after(state.dispose);
+  flush();
+  state.set_title("First edit");
+  flush();
+  context.mock.timers.tick(500);
+  flush();
+  assert.equal(storage.writes.length, 1);
+  assert.equal(state.autosave_enabled(), false);
+
+  storage.set_throw_on_set(false);
+  state.set_title("Second edit");
+  flush();
+  context.mock.timers.tick(500);
+  assert.equal(storage.writes.length, 1);
 });
 
 //============================================

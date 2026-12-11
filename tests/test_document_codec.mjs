@@ -20,7 +20,8 @@ test("empty_document is a valid, content-free document", () => {
   assert.equal(doc.format, "concept-map-maker");
   assert.equal(doc.version, 1);
   assert.equal(doc.triples.length, 0);
-  assert.deepEqual(doc.overrides, {});
+  assert.deepEqual(Object.keys(doc.overrides), []);
+  assert.equal(Object.getPrototypeOf(doc.overrides), null);
 });
 
 test("empty_document round-trips through serialize/parse", () => {
@@ -63,6 +64,32 @@ test("a malformed triple is rejected loudly", () => {
   assert.throws(() => parse_document(bad), /triples\[0\]\.to must be a string/);
 });
 
+test("empty and whitespace-only triple IDs are rejected", () => {
+  const doc = empty_document();
+  for (const id of ["", " \t\n"]) {
+    doc.triples = [{ id, from: "A", verb: "v", to: "B" }];
+    assert.throws(() => parse_document(JSON.stringify(doc)), /triples\[0\]\.id must not be blank/);
+  }
+});
+
+test("duplicate triple IDs are rejected", () => {
+  const doc = empty_document();
+  doc.triples = [
+    { id: "t1", from: "A", verb: "v", to: "B" },
+    { id: "t1", from: "C", verb: "v", to: "D" },
+  ];
+  assert.throws(() => parse_document(JSON.stringify(doc)), /triples\[1\]\.id duplicates/);
+});
+
+test("triple IDs keep their exact string identity even when propositions repeat", () => {
+  const doc = empty_document();
+  doc.triples = [
+    { id: "t1", from: "A", verb: "v", to: "B" },
+    { id: " t1 ", from: "A", verb: "v", to: "B" },
+  ];
+  assert.deepEqual(parse_document(serialize_document(doc)).triples, doc.triples);
+});
+
 test("an unknown theme shape is rejected", () => {
   const bad = JSON.stringify({
     format: "concept-map-maker",
@@ -92,33 +119,6 @@ test("an unknown version is rejected with a version message", () => {
 });
 
 //============================================
-// definitions field ignored (backward compatibility)
-//============================================
-
-// The definitions feature was removed. Old files that contain a "definitions"
-// key are silently accepted; the field is not read, not validated, and not
-// round-tripped. This test asserts that behavior explicitly.
-test("a document with a definitions field is parsed without error and the field is not round-tripped", () => {
-  const old_format = JSON.stringify({
-    format: "concept-map-maker",
-    version: 1,
-    title: "Old file",
-    triples: [{ id: "t1", from: "A", verb: "links", to: "B" }],
-    definitions: [{ id: "d1", word: "A", definition: "First letter." }],
-    overrides: {},
-    theme: { shape: "rounded", palette: "earth" },
-  });
-  // parse must succeed despite the extra definitions key
-  const doc = parse_document(old_format);
-  assert.equal(doc.title, "Old file");
-  assert.equal(doc.triples.length, 1);
-  // the serialized output must not contain a definitions key
-  const serialized = serialize_document(doc);
-  const re_parsed = JSON.parse(serialized);
-  assert.equal("definitions" in re_parsed, false);
-});
-
-//============================================
 // override pruning
 //============================================
 
@@ -131,7 +131,28 @@ test("prune_overrides drops keys absent from the triples", () => {
   };
   const pruned = prune_overrides(overrides, triples);
   // live keys kept, orphaned "drones" dropped
-  assert.deepEqual(pruned, { castes: { x: 1, y: 2 }, workers: { x: 3, y: 4 } });
+  assert.deepEqual({ ...pruned }, { castes: { x: 1, y: 2 }, workers: { x: 3, y: 4 } });
+});
+
+test("position keys matching object properties round-trip as ordinary JSON entries", () => {
+  const triples = [{ id: "t1", from: " Constructor ", verb: "v", to: "__PROTO__" }];
+  const live_overrides = {
+    constructor: { x: 1, y: 2 },
+    ["__proto__"]: { x: 3, y: 4 },
+  };
+  const input = {
+    ...empty_document(),
+    triples,
+    overrides: { ...live_overrides, ghost: { x: 5, y: 6 } },
+  };
+  const doc = parse_document(JSON.stringify(input));
+  assert.equal(Object.getPrototypeOf(doc.overrides), null);
+  assert.equal(Reflect.get(doc.overrides, "toString"), undefined);
+  assert.deepEqual({ ...doc.overrides }, live_overrides);
+
+  const serialized = serialize_document(doc);
+  assert.deepEqual(JSON.parse(serialized).overrides, live_overrides);
+  assert.deepEqual(parse_document(serialized), doc);
 });
 
 test("serialize prunes overrides whose concept no longer appears", () => {

@@ -1,13 +1,14 @@
 // app.tsx - top-level app shell: toolbar strip, editor pane (Triples tab),
 // map pane, and rubric panel.
 
-import { createSignal, onMount, onCleanup, Show } from "solid-js";
-import type { JSX } from "solid-js";
+import { createSignal, flush, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { create_app_state, browser_storage } from "./app_state";
 import type { AppState, StorageLike } from "./app_state";
 import { TriplesTable } from "./triples_table";
 import { MapCanvas } from "./map_canvas";
+import { MapMoveControls } from "./map_move_controls";
 import { ConceptNode } from "./concept_node";
 import { ThemePicker } from "./theme_picker";
 import { RubricPanel } from "./rubric_panel";
@@ -36,28 +37,23 @@ const RATIO_KEYBOARD_STEP = 2;
 // Resizer helpers
 // ============================================
 
-// load_ratio reads from localStorage and applies the fallback/clamp rules:
-//   - missing, non-numeric, or malformed -> RATIO_DEFAULT
-//   - numeric but out of range -> clamp to [RATIO_MIN, RATIO_MAX]
-// Returns the corrected numeric value (not a CSS string).
+// Read the stored ratio, falling back to the default if unavailable or invalid.
 function load_ratio(storage: StorageLike | null): number {
   if (storage === null) {
     return RATIO_DEFAULT;
   }
-  const raw = storage.getItem(RESIZER_STORAGE_KEY);
-  if (raw === null) {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(RESIZER_STORAGE_KEY);
+  } catch {
     return RATIO_DEFAULT;
   }
-  const parsed = parseFloat(raw);
-  if (!isFinite(parsed)) {
+  if (raw === null || raw.trim() === "") {
     return RATIO_DEFAULT;
   }
-  // Clamp to allowed bounds.
-  if (parsed < RATIO_MIN) {
-    return RATIO_MIN;
-  }
-  if (parsed > RATIO_MAX) {
-    return RATIO_MAX;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    return RATIO_DEFAULT;
   }
   return parsed;
 }
@@ -67,7 +63,11 @@ function save_ratio(storage: StorageLike | null, ratio: number): void {
   if (storage === null) {
     return;
   }
-  storage.setItem(RESIZER_STORAGE_KEY, String(ratio));
+  try {
+    storage.setItem(RESIZER_STORAGE_KEY, String(ratio));
+  } catch {
+    // The divider remains usable when browser storage is unavailable.
+  }
 }
 
 // apply_ratio writes the CSS custom property onto a .main-area element.
@@ -86,7 +86,7 @@ export function App(): JSX.Element {
   const state: AppState = create_app_state(storage);
 
   // Wire the resolved map-theme MutationObserver (data-ui-theme attribute)
-  // under this component's owner so onCleanup runs if the shell unmounts. The
+  // under this component's owner so it disconnects if the shell unmounts. The
   // map color accessors read map_is_dark() from ui_theme.ts to switch on-screen
   // colors for dark mode. No matchMedia live listener -- the theme is two-state
   // only and only changes when the user clicks the toggle.
@@ -123,28 +123,28 @@ export function App(): JSX.Element {
   // window.print(), triggering beforeprint) and the browser's native Cmd/Ctrl+P.
   function on_before_print(): void {
     set_exporting_light(true);
+    flush();
   }
   function on_after_print(): void {
     set_exporting_light(false);
+    flush();
   }
 
-  // on mount: load persisted ratio and apply.
-  onMount(() => {
-    // Resizer ratio: load, persist corrected value, apply CSS property.
-    const ratio = load_ratio(storage);
-    // Write corrected value back so a clamped or defaulted value is stored.
-    save_ratio(storage, ratio);
-    set_editor_ratio(ratio);
-    if (main_el !== null) {
-      apply_ratio(main_el, ratio);
-    }
+  onSettled(() => {
+    commit_ratio(load_ratio(storage));
 
     // Register print force-light listeners under this component's owner so they
     // are cleaned up on unmount. Guard for non-browser (JSDOM / SSR).
-    if (typeof window !== "undefined") {
-      window.addEventListener("beforeprint", on_before_print);
-      window.addEventListener("afterprint", on_after_print);
+    if (typeof window === "undefined") {
+      return;
     }
+    window.addEventListener("beforeprint", on_before_print);
+    window.addEventListener("afterprint", on_after_print);
+    return (): void => {
+      document.body.classList.remove("resizer-active");
+      window.removeEventListener("beforeprint", on_before_print);
+      window.removeEventListener("afterprint", on_after_print);
+    };
   });
 
   // ============================================
@@ -235,15 +235,6 @@ export function App(): JSX.Element {
     commit_ratio(RATIO_DEFAULT);
   }
 
-  // Clean up body class and print listeners if the component ever unmounts.
-  onCleanup(() => {
-    document.body.classList.remove("resizer-active");
-    if (typeof window !== "undefined") {
-      window.removeEventListener("beforeprint", on_before_print);
-      window.removeEventListener("afterprint", on_after_print);
-    }
-  });
-
   return (
     <div class="app-shell">
       {/* Top toolbar strip */}
@@ -257,7 +248,10 @@ export function App(): JSX.Element {
         <section class="editor-pane" aria-label="Editor pane">
           <div>
             <h2 class="pane-heading">Triples</h2>
-            <TriplesTable state={state} />
+            {/* Remount row editors on document replacement, even when row IDs repeat. */}
+            <Show when={String(state.document_generation())} keyed>
+              <TriplesTable state={state} />
+            </Show>
           </div>
         </section>
 
@@ -289,6 +283,7 @@ export function App(): JSX.Element {
             {/* Theme picker in the map pane corner; restyles every bubble. */}
             <ThemePicker state={state} />
           </div>
+          <MapMoveControls state={state} />
           {/* Inject the themed, draggable ConceptNode into the canvas node slot. */}
           <MapCanvas
             state={state}

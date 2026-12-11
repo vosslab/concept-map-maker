@@ -4,7 +4,7 @@ Sibling repos, shared libraries, and integration touchpoints for Concept Map Mak
 
 ## Runtime dependencies
 
-- **solid-js** (>=1.9.13) - reactive UI framework. https://www.solidjs.com/
+- **solid-js** (>=2.0.5) - reactive UI framework. https://www.solidjs.com/
 - **@dagrejs/dagre** (>=3.0.0) - directed graph auto-layout used for the
   concept map SVG. https://github.com/dagrejs/dagre
 - **Font Awesome Free 6.7.2** - vendored into `vendor/fontawesome/` (no CDN).
@@ -13,9 +13,9 @@ Sibling repos, shared libraries, and integration touchpoints for Concept Map Mak
 ## Toolchain
 
 - **esbuild** - JavaScript bundler used in `pipeline/build.mjs`.
-- **esbuild-plugin-solid** - JSX transform for SolidJS.
-- **TypeScript** - type checking via `npx tsc --noEmit`.
-- **ESLint** - linting via `npx eslint src/`.
+- **@solidjs/compiler** - maintained JSX compiler used by the esbuild ESM build process.
+- **TypeScript 7** - type checking via `npx tsc --noEmit`.
+- **Oxlint** - typed linting via `oxlint` and `oxlint-tsgolint`.
 - **Prettier** - formatting via `npx prettier`.
 - **Playwright** - browser-driven tests via `run_playwright_tests.sh`.
 

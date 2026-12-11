@@ -51,14 +51,14 @@ Style and testing:
 ## Quick start
 
 ```bash
-npm install
+npm ci
 bash build_github_pages.sh
 bash run_web_server.sh
 ```
 
 ## Testing
 
-Run the full codebase check (TypeScript, ESLint, node unit tests):
+Run the full codebase check (TypeScript, Oxlint, node unit tests):
 
 ```bash
 bash check_codebase.sh

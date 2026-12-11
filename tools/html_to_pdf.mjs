@@ -45,7 +45,9 @@ async function main() {
     const parsed = parse(input);
     // Check if input already ends with .pdf to avoid overwriting
     if (parsed.ext.toLowerCase() === ".pdf") {
-      console.error(`Error: input file already has .pdf extension, cannot derive output: ${input}`);
+      console.error(
+        `Error: input file already has .pdf extension, cannot derive output: ${String(input)}`,
+      );
       process.exit(1);
     }
     outputPath = format({
@@ -93,7 +95,7 @@ async function main() {
   });
 
   await browser.close();
-  console.log(`PDF generated: ${outputPath}`);
+  console.log(`PDF generated: ${String(outputPath)}`);
 }
 
 await main();

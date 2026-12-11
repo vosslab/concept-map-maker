@@ -5,7 +5,8 @@
 // synchronously so the first render shows the correct icon and label with no
 // flicker.
 
-import { createSignal, Show, type JSX } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { browser_storage } from "./app_state";
 import {

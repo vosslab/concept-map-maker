@@ -17,9 +17,18 @@ if [ ! -d node_modules ]; then
 	echo "ERROR: node_modules missing. Run ./devel/setup_typescript.sh or npm install first." >&2
 	exit 1
 fi
+if [ ! -x node_modules/.bin/playwright ]; then
+	echo "ERROR: local Playwright binary missing. Run npm install first." >&2
+	exit 1
+fi
 
 echo "Installing Chromium and Firefox for Playwright..."
-npx playwright install chromium firefox
+./node_modules/.bin/playwright install chromium firefox
+if [ "${PLAYWRIGHT_WEBKIT:-}" = "1" ]; then
+	echo "Installing WebKit for targeted Playwright runs..."
+	./node_modules/.bin/playwright install webkit
+fi
 
 echo "Playwright setup complete."
 echo "  bash run_playwright_tests.sh - run Playwright tests (or: npm run test:playwright)"
+echo "  PLAYWRIGHT_WEBKIT=1 bash devel/setup_playwright.sh - also install WebKit"

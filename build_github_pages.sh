@@ -11,8 +11,8 @@
 #     aborts with an actionable error if missing.
 #   - Verifies src/index.html references dist/main.js with a module script
 #     tag (warns if missing -- the page will load but main.js is dead).
-#   - Bundles the entry into dist/main.js via 'node pipeline/build.mjs'
-#     (esbuild JS API + esbuild-plugin-solid; minified, sourcemap, ESM).
+#   - Bundles the selected entry into dist/main.js via 'node pipeline/build.mjs'
+#     (esbuild JS API + Solid compiler; minified, sourcemap, ESM).
 #   - Copies src/index.html and src/style.css into dist/.
 #   - Writes dist/.nojekyll so GitHub Pages serves files starting with _.
 #   - Asserts dist/index.html and dist/main.js exist before exiting.
@@ -59,10 +59,10 @@ fi
 rm -rf dist
 mkdir -p dist
 
-npx tsc --noEmit -p tsconfig.json
+./node_modules/.bin/tsc --noEmit -p tsconfig.json
 
-# Bundle via esbuild JS API (supports esbuild-plugin-solid).
-node pipeline/build.mjs
+# Bundle via esbuild JS API with the Solid compiler plugin.
+node pipeline/build.mjs "$ENTRY"
 
 test -f dist/index.html
 test -f dist/main.js

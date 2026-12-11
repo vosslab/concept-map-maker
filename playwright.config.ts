@@ -22,6 +22,8 @@ function is_ci(): boolean {
   return proc?.env?.CI !== undefined && proc.env.CI !== "";
 }
 const CI = is_ci();
+const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+const webkit_enabled = proc?.env?.PLAYWRIGHT_WEBKIT === "1";
 
 export default defineConfig({
   // Smoke and other browser specs live alongside the Playwright helpers.
@@ -43,6 +45,7 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    ...(webkit_enabled ? [{ name: "webkit", use: { ...devices["Desktop Safari"] } }] : []),
   ],
   // Serve the prebuilt dist/ folder. The build is a separate step (run
   // build_github_pages.sh first); this only serves the static artifact.

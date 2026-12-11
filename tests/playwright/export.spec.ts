@@ -1,35 +1,36 @@
 /// <reference types="node" />
 // export.spec.ts - export button behavior for SVG and PNG.
 //
-// Verifies:
-//   1. Clicking "Export SVG" (aria-label "Export map as SVG") triggers a download
-//      and the downloaded content parses as valid XML containing an <svg> element.
-//   2. Clicking "Export PNG" (aria-label "Export map as PNG") triggers a download
-//      and the downloaded content is non-empty binary data (a valid PNG blob size).
-//
-// The test uses Playwright's download event to capture the file content. It does
-// NOT verify visual correctness of the exported image; it verifies that the export
-// pipeline runs without error and produces the correct file format.
+// Checks the downloaded formats and the SVG's authored light edge colors.
 
 import { test, expect } from "@playwright/test";
 import { enter_triple } from "./helpers";
 
-test("Export SVG button downloads well-formed SVG", async ({ page }) => {
+test("Export SVG downloads a light, neutral map from a highlighted dark canvas", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
   // Enter one triple to populate the map so the SVG has content.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
   await enter_triple(page, 1, "Water", "cycles through", "Clouds");
 
   // Wait for a bubble to render, which means the SVG ref is ready and the
   // export buttons are enabled.
   const nodes = page.locator("g.concept-node");
   await expect(nodes.first()).toBeVisible({ timeout: 5000 });
+  const edge = page.locator("[data-edge-id] > path");
+  // The row helper leaves the pointer over its last input. Move to the toolbar
+  // so the initial assertion observes the unhighlighted dark edge.
+  await page.getByRole("button", { name: "Export map as SVG" }).hover();
+  await expect(edge).toHaveAttribute("stroke", "#9a9a9a");
+  await nodes.first().hover();
+  await expect(edge).toHaveAttribute("stroke", "#5aabff");
 
-  // Click the SVG export button and wait for the download event.
+  // Activate the export with the keyboard so the pointer keeps hovering the node.
   const download_promise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export map as SVG" }).click();
+  await page.getByRole("button", { name: "Export map as SVG" }).press("Enter");
   const download = await download_promise;
 
   // Read the downloaded content as text.
@@ -42,13 +43,20 @@ test("Export SVG button downloads well-formed SVG", async ({ page }) => {
   });
   const content = Buffer.concat(chunks).toString("utf8");
 
-  // The content must be non-empty and parse as valid XML containing <svg.
-  expect(content.length).toBeGreaterThan(50);
-  expect(content).toContain("<svg");
-  // Verify it is well-formed enough for DOMParser. We check for the closing tag.
-  expect(content).toContain("</svg>");
-  // The format tag should be xml or svg namespace.
-  expect(content.toLowerCase()).toContain("xmlns");
+  const exported = await page.evaluate((source) => {
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    return {
+      namespace: svg.namespaceURI,
+      edge_stroke: svg.querySelector('path[marker-end="url(#cmap-arrow)"]')?.getAttribute("stroke"),
+      marker_fill: svg.querySelector("#cmap-arrow path")?.getAttribute("fill"),
+    };
+  }, content);
+  expect(exported).toEqual({
+    namespace: "http://www.w3.org/2000/svg",
+    edge_stroke: "#6a6a6a",
+    marker_fill: "#6a6a6a",
+  });
+  await expect(edge).toHaveAttribute("stroke", "#5aabff");
 });
 
 test("Export PNG button downloads non-empty PNG", async ({ page }) => {

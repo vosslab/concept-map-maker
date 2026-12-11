@@ -1,4 +1,5 @@
-// column_autosize.spec.ts - acceptance tests for commit-time column autosize.
+// Selector contracts: src/triples_table.tsx (shared grid tracks and Add row),
+// src/triple_row.tsx (accessible row labels), and src/toolbar.tsx (project picker).
 //
 // Commit-time column autosize: the three text columns (from, verb, to) size to
 // the widest COMMITTED value in that column, clamped between a 6em floor and a
@@ -9,6 +10,7 @@
 // Test B: typing into a cell WITHOUT committing does not change column widths.
 
 import { test, expect } from "@playwright/test";
+import { empty_document } from "../../src/document_codec";
 
 // Resolve the computed grid track widths (in px) of the triples header. The
 // header and body rows share the same grid template, so the header is a stable
@@ -83,19 +85,57 @@ test("typing without committing does not change column widths", async ({ page })
 
   // Capture column widths before typing.
   const before = await track_widths(page);
+  const table = page.locator(".triples-table");
+  const width_before = await table.evaluate((element) =>
+    getComputedStyle(element).getPropertyValue("--col-verb"),
+  );
 
   // Type a long value into the verb cell but DO NOT commit (no Tab/Enter/blur).
   const verb1 = page.getByLabel("Row 1 verb phrase");
   await verb1.click();
   await verb1.pressSequentially("this draft text is intentionally very long");
-  // No commit happened, so there is no DOM signal to await; allow one full
-  // transition window (150ms) to elapse before asserting nothing moved.
-  await page.waitForTimeout(300);
-
+  await expect(page.locator(".triple-preview-slot")).toContainText(
+    "this draft text is intentionally very long",
+  );
+  await expect(table).toHaveCSS("--col-verb", width_before);
   const after = await track_widths(page);
 
   // Draft keystrokes never resize columns: the text tracks are unchanged.
   expect(track(after, 2)).toBeCloseTo(track(before, 2), 0);
   expect(track(after, 0)).toBeCloseTo(track(before, 0), 0);
   expect(track(after, 4)).toBeCloseTo(track(before, 4), 0);
+});
+
+test("opening a project with the same row IDs replaces drafts and refreshes widths", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const picker = page.locator('input[type="file"][accept*="application/json"]');
+  const project = empty_document();
+  project.triples = [{ id: "shared-id", from: "Cell", verb: "has", to: "Membrane" }];
+  await picker.setInputFiles({
+    name: "short.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const verb = page.getByLabel("Row 1 verb phrase");
+  await expect(verb).toHaveValue("has");
+  const before = track(await track_widths(page), 2);
+  const from = page.getByLabel("Row 1 from concept");
+  await from.fill("Old draft");
+  await expect(from).toHaveAttribute("title", "Cell");
+
+  const longer_verb = "maintains a boundary between the inside and the outside";
+  project.triples = [{ id: "shared-id", from: "Organelle", verb: longer_verb, to: "Membrane" }];
+  await picker.setInputFiles({
+    name: "long.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await page.getByRole("dialog").getByRole("button", { name: "Open project" }).click();
+
+  await expect(from).toHaveValue("Organelle");
+  await expect(verb).toHaveValue(longer_verb);
+  await expect.poll(async () => track(await track_widths(page), 2)).toBeGreaterThan(before);
 });

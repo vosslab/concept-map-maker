@@ -110,11 +110,23 @@ source source_me.sh && python3 tests/meta/e2e/e2e_reset_routing.py
 
 ## Concept map app
 
-Open `index.html` in a browser (or run `bash run_web_server.sh` for local dev) to use the app.
+Run `bash build_github_pages.sh` then `bash run_web_server.sh` to use the app locally. The
+production build is written to `dist/`.
+
+Enter concepts and verb phrases in the triples table; the map and rubric update as the rows
+change. Drag bubbles to adjust map geometry. **Move concept** uses labeled direction controls
+to make the selected movement explicit. Focus in the table highlights the committed concept;
+cell drafts remain editable until committed. The document, including geometry overrides,
+autosaves in the browser.
 
 ### Examples picker
 
 The toolbar includes an **Examples** group with three prefilled concept maps (Honeybees, Water
 cycle, Photosynthesis). Click any button to load that map; if the current map has triples you will
-be asked to confirm before the existing content is replaced. The same three buttons appear in the
-empty-state panel shown when the map has no triples.
+be asked to confirm before the existing content is replaced. Opening a project JSON file also
+requires native confirmation before replacing a nonempty map. The same three buttons appear in
+the empty-state panel shown when the map has no triples.
+
+For the guided browser walkthrough, run
+Run `bash devel/run_walkthrough_demo.sh` for the guided browser walkthrough. See
+[run_walkthrough_demo.sh](../devel/run_walkthrough_demo.sh).

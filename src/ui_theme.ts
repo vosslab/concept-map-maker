@@ -15,7 +15,7 @@
 // dependency, extract a shared src/storage.ts; there is no circular dependency
 // currently, so the import stays here.
 
-import { createSignal, onCleanup } from "solid-js";
+import { createSignal, onSettled } from "solid-js";
 
 import type { StorageLike } from "./app_state";
 
@@ -179,42 +179,6 @@ const [current_ui_theme, set_current_ui_theme] = createSignal<UiTheme>(read_ui_t
 // export snapshot is rendered in authored light colors.
 const [exporting_light, set_exporting_light_signal] = createSignal<boolean>(false);
 
-// install the attribute observer exactly once, the first time the resolved
-// theme is wired in a browser. Module-level singleton because data-ui-theme
-// is app-global, not per-component.
-let resolved_theme_wired = false;
-
-//--------------------------------------------
-// wire_resolved_theme
-//--------------------------------------------
-// Lazily attach the MutationObserver (data-ui-theme changes). Idempotent and
-// browser-guarded. Called from setup_map_theme so any owner that needs the
-// signal registers cleanup. No matchMedia listener -- theme is two-state only.
-function wire_resolved_theme(): void {
-  if (resolved_theme_wired) {
-    return;
-  }
-  // no DOM means nothing to observe; leave the static initial values in place
-  if (typeof document === "undefined") {
-    return;
-  }
-  resolved_theme_wired = true;
-
-  // observe data-ui-theme on <html>; the toggle writes it via apply_ui_theme,
-  // so this keeps current_ui_theme in sync without the toggle sharing a signal
-  const observer = new MutationObserver(() => {
-    set_current_ui_theme(read_ui_theme_attribute());
-  });
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-ui-theme"],
-  });
-
-  onCleanup(() => {
-    observer.disconnect();
-  });
-}
-
 //--------------------------------------------
 // map_is_dark
 //--------------------------------------------
@@ -238,21 +202,32 @@ export function map_is_dark(): boolean {
 //--------------------------------------------
 // setup_map_theme
 //--------------------------------------------
-// Register the resolved-theme listeners under the calling component's owner so
-// onCleanup runs on unmount. Call this once from a long-lived component (the app
-// shell) before the map reads map_is_dark(). Reading map_is_dark() without
-// calling this still works, but it will not react to live attribute or OS
-// changes until the listeners are wired.
+// Observe the root theme attribute over the lifetime of the app shell.
 export function setup_map_theme(): void {
-  wire_resolved_theme();
+  onSettled(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const sync_theme = (): void => {
+      set_current_ui_theme(read_ui_theme_attribute());
+    };
+    sync_theme();
+    const observer = new MutationObserver(sync_theme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-ui-theme"],
+    });
+    return (): void => observer.disconnect();
+  });
 }
 
 //--------------------------------------------
 // set_exporting_light
 //--------------------------------------------
-// Setting true forces map_is_dark() to return false (light); false releases the override.
-// export_svg.ts sets true before cloning the live DOM and false in a finally so
-// the on-screen theme is restored afterward.
-export function set_exporting_light(value: boolean): void {
+// Force authored light colors during export or print. Return the previous
+// committed override so a temporary snapshot can restore it after cloning.
+export function set_exporting_light(value: boolean): boolean {
+  const previous = exporting_light();
   set_exporting_light_signal(value);
+  return previous;
 }

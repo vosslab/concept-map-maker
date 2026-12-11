@@ -2,8 +2,9 @@
 // autosave status indicator, CSV import/export, SVG/PNG/print export,
 // and UI theme toggle.
 
-import { createSignal, For, Show } from "solid-js";
-import type { Accessor, JSX } from "solid-js";
+import { createSignal, createUniqueId, flush, For, Show } from "solid-js";
+import type { Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
 import { serialize_document, parse_document, empty_document } from "./document_codec";
@@ -11,7 +12,19 @@ import { serialize_triples_csv, parse_triples_csv } from "./csv_codec";
 import { download_svg, download_png } from "./export_svg";
 import { UiThemeToggle } from "./ui_theme_toggle";
 import { TEMPLATES } from "./templates";
-import { load_template } from "./template_actions";
+import { clone_template } from "./template_actions";
+import type { CmapDocument } from "./types";
+
+const replacement_copy = {
+  clear: { title: "Clear the current concept map?", confirm: "Clear map" },
+  example: { title: "Replace the current concept map?", confirm: "Load example" },
+  open: { title: "Replace the current concept map?", confirm: "Open project" },
+};
+
+interface DocumentReplacement {
+  action: keyof typeof replacement_copy;
+  doc: CmapDocument;
+}
 
 //============================================
 // Toolbar
@@ -28,10 +41,51 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
 
   // Inline error message when a file open fails; null means no error shown.
   const [open_error, set_open_error] = createSignal<string | null>(null);
+  const [replacement, set_replacement] = createSignal<DocumentReplacement | null>(null);
+  const replacement_title_id = createUniqueId();
+  const replacement_message_id = createUniqueId();
+  const replacement_action = (): { title: string; confirm: string } =>
+    replacement_copy[replacement()?.action ?? "clear"];
+  let replacement_dialog: HTMLDialogElement | undefined;
+  let open_project_button: HTMLButtonElement | undefined;
 
   // Hidden <input type="file"> refs; programmatically clicked on button press.
   const [json_input_ref, set_json_input_ref] = createSignal<HTMLInputElement | null>(null);
   const [csv_input_ref, set_csv_input_ref] = createSignal<HTMLInputElement | null>(null);
+
+  function request_replacement(
+    doc: CmapDocument,
+    action: DocumentReplacement["action"],
+    invoker: HTMLButtonElement | undefined,
+  ): void {
+    const dialog = replacement_dialog;
+    if (dialog === undefined || dialog.open || replacement() !== null) {
+      return;
+    }
+    if (state.doc.triples.length === 0) {
+      state.replace_document(doc);
+      return;
+    }
+
+    set_replacement({ action, doc });
+    flush();
+    // The file picker is hidden and some browsers do not focus clicked buttons.
+    // Set the point to which the native dialog will return focus.
+    if (invoker?.isConnected) {
+      invoker.focus({ preventScroll: true });
+    }
+    dialog.showModal();
+  }
+
+  function finish_replacement(event: Event & { currentTarget: HTMLDialogElement }): void {
+    const dialog = event.currentTarget;
+    const pending = replacement();
+    if (dialog.returnValue === "confirm" && pending !== null) {
+      state.replace_document(pending.doc);
+    }
+    dialog.returnValue = "";
+    set_replacement(null);
+  }
 
   //--------------------------------------------
   // --- FILE GROUP: Save / Open / Clear ---
@@ -72,8 +126,11 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
     }
     const reader = new FileReader();
     reader.onload = (): void => {
-      const text = reader.result as string;
-      let parsed;
+      const text = reader.result;
+      if (typeof text !== "string") {
+        return;
+      }
+      let parsed: CmapDocument;
       try {
         parsed = parse_document(text);
       } catch (err) {
@@ -84,21 +141,16 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
         input.value = "";
         return;
       }
-      // clear any lingering error and swap the document
       set_open_error(null);
-      state.replace_document(parsed);
       // reset the input so re-opening the same filename triggers change again
+      input.value = "";
+      request_replacement(parsed, "open", open_project_button);
+    };
+    reader.onerror = (): void => {
+      set_open_error(reader.error?.message ?? "Could not read the project file.");
       input.value = "";
     };
     reader.readAsText(file);
-  }
-
-  // Clear document: confirm then replace with empty
-  function handle_clear(): void {
-    const confirmed = window.confirm("Clear the current concept map? This cannot be undone.");
-    if (confirmed) {
-      state.replace_document(empty_document());
-    }
   }
 
   // Dismiss the inline open error
@@ -215,7 +267,14 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
             Save project
           </button>
 
-          <button class="toolbar-btn" aria-label="Open project JSON" onClick={handle_open_click}>
+          <button
+            ref={(button) => {
+              open_project_button = button;
+            }}
+            class="toolbar-btn"
+            aria-label="Open project JSON"
+            onClick={handle_open_click}
+          >
             <i class="fa-solid fa-folder-open" aria-hidden="true" />
             Open project
           </button>
@@ -232,7 +291,7 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
           <button
             class="toolbar-btn toolbar-btn-danger"
             aria-label="Clear document"
-            onClick={handle_clear}
+            onClick={(event) => request_replacement(empty_document(), "clear", event.currentTarget)}
           >
             <i class="fa-solid fa-trash-can" aria-hidden="true" />
             Clear
@@ -319,7 +378,9 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
               <button
                 class="toolbar-btn"
                 aria-label={`Load example: ${entry.label}`}
-                onClick={() => load_template(state, entry)}
+                onClick={(event) =>
+                  request_replacement(clone_template(entry), "example", event.currentTarget)
+                }
               >
                 <i class="fa-solid fa-map" aria-hidden="true" />
                 {entry.label}
@@ -346,6 +407,27 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
           </button>
         </span>
       </Show>
+
+      <dialog
+        ref={(dialog) => {
+          replacement_dialog = dialog;
+        }}
+        class="toolbar-replacement-dialog"
+        aria-labelledby={replacement_title_id}
+        aria-describedby={replacement_message_id}
+        onClose={finish_replacement}
+      >
+        <h1 id={replacement_title_id}>{replacement_action().title}</h1>
+        <p id={replacement_message_id}>This cannot be undone.</p>
+        <form method="dialog">
+          <button class="toolbar-btn" value="cancel" autofocus>
+            Cancel
+          </button>
+          <button class="toolbar-btn toolbar-btn-danger" value="confirm">
+            {replacement_action().confirm}
+          </button>
+        </form>
+      </dialog>
     </div>
   );
 }

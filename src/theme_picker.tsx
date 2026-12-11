@@ -6,7 +6,7 @@
 // control stays in sync with whatever shapes/palettes exist.
 
 import { For } from "solid-js";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { SHAPE_REGISTRY } from "./themes";
 import { PALETTES } from "./palettes";

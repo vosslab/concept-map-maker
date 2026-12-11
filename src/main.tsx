@@ -1,6 +1,6 @@
 // main.tsx - app entry point; mounts the App component into #app.
 
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { App } from "./app";
 
 const root = document.getElementById("app");

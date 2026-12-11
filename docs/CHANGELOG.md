@@ -6,6 +6,33 @@
 
 - Synchronized shared style guides, tests, and repository support files from the starter template.
 - Synchronized shared style guides, tests, and repository support files from the starter template.
+- Restored Solid 2 TSX compilation through the official `@solidjs/compiler` in the esbuild
+  pipeline, aligned the Solid runtime packages, enabled typed Oxlint, and refreshed the npm
+  lockfile for the toolchain.
+- Updated the GitHub Pages workflow and root workflow template to install Node 26 with
+  `actions/setup-node@v7` and use `npm ci`.
+- Tightened v1 document validation for blank and duplicate row IDs and safe position dictionaries;
+  routed template data through the same codec validation.
+- Migrated app state, map rendering, and SVG export to Solid 2 ownership and stable row/node/edge
+  identity, including shared effective node bounds and explicit export flushing.
+- Reworked row editing around row-owned drafts and ID-based focus, with IME-safe keyboard handling,
+  native Tab movement, and atomic Chain behavior. Added a shared native replacement dialog and
+  accessible controls for moving concepts.
+- Moved the optional walkthrough launcher under `devel/`, updated Playwright setup and runner
+  cleanup, and made WebKit checks optional. Updated install, usage, architecture, file-format,
+  troubleshooting, and related-project documentation, with permanent tests for changed contracts
+  and interactions.
+
+### Developer Tests and Notes
+
+- Scoped `node:test` registration and added PDF CLI checks. Print now flushes theme state before
+  rendering, and PDF diagnostics consistently report string values. Integration checks passed:
+  191 Node tests, 37 Chromium tests, and 20 targeted WebKit tests; `npm audit` found zero
+  vulnerabilities, and Node 26 clean installs and native compiler checks succeeded on macOS arm64
+  and Linux x64.
+- Archived the accepted Solid 2 modernization Blueprint at
+  `docs/archive/solid_2_modernization.md`.
+
 ## 2026-07-03
 
 ### Additions and New Features

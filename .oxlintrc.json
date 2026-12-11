@@ -3,5 +3,32 @@
 	"extends": ["./oxlint.base.json"],
 	"options": {
 		"typeAware": true
-	}
+	},
+	"overrides": [
+		{
+			"files": ["src/**/*.{ts,tsx}"],
+			"env": {
+				"browser": true
+			}
+		},
+		{
+			"files": ["tests/test_*.mjs"],
+			"rules": {
+				"typescript/no-floating-promises": [
+					"error",
+					{
+						"allowForKnownSafeCalls": [
+							{ "from": "package", "name": ["test", "suite"], "package": "node:test" }
+						]
+					}
+				]
+			}
+		},
+		{
+			"files": ["tools/html_to_pdf.mjs"],
+			"rules": {
+				"no-console": ["warn", { "allow": ["error", "log"] }]
+			}
+		}
+	]
 }
