@@ -1,7 +1,7 @@
 // concept_edge.tsx - one rendered concept-map edge (SVG).
 //
-// Renders a single directed triple as a cubic-bezier <path> with an arrowhead
-// marker and a verb label. Geometry comes entirely from the pure edge_geometry
+// Renders a directed triple as an SVG path with an arrowhead and a verb label.
+// Curved edges use the pure edge_geometry
 // module: node boxes are built from the resolved render position (drag override
 // or layout center) plus the laid-out width/height, curvature is assigned across
 // the complete triple set, and self-loops use self_loop_path. Same-key endpoints
@@ -75,6 +75,7 @@ export interface ConceptEdgeProps {
   state: AppState;
   triple: Triple;
   curvature: number;
+  routed_path?: readonly Point[] | undefined;
   from_box: NodeBox;
   to_box: NodeBox;
   // The resolved label anchor for this edge, computed by the centralized label
@@ -105,6 +106,14 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
       return self_loop_path(props.from_box, shape());
     }
     return edge_path(props.from_box, props.to_box, shape(), props.curvature);
+  };
+
+  const path_data = (): string => {
+    const points = props.routed_path;
+    if (points === undefined) {
+      return geometry().d;
+    }
+    return points.map(({ x, y }, i) => `${i === 0 ? "M" : "L"} ${x} ${y}`).join(" ");
   };
 
   // label anchor: resolved by the centralized placement pass and handed in as a
@@ -146,10 +155,11 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
     <g data-edge-id={props.triple.id}>
       {/* The visible curved path with an arrowhead marker at its target end. */}
       <path
-        d={geometry().d}
+        d={path_data()}
         fill="none"
         stroke={stroke_color()}
         stroke-width={stroke_width()}
+        stroke-linejoin={props.routed_path === undefined ? undefined : "round"}
         marker-end={marker()}
         // a transparent, wider hit area would be ideal, but a single path keeps
         // the exported SVG minimal; pointer-events on the stroke is enough for a

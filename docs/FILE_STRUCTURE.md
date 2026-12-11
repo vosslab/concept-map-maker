@@ -134,6 +134,9 @@ All `vendor/` paths are excluded from pytest hygiene scans via `tests/conftest.p
   [devel/changelog_lib.py](../devel/changelog_lib.py)
 - Setup: [devel/setup_typescript.sh](../devel/setup_typescript.sh),
   [devel/setup_playwright.sh](../devel/setup_playwright.sh)
+- Local render API: [devel/serve_concept_maps.py](../devel/serve_concept_maps.py) starts the preview
+  and serves HTTP requests. [devel/render_concept_map.mjs](../devel/render_concept_map.mjs) drives
+  the running app and returns each export.
 - Misc: [devel/bump_version.py](../devel/bump_version.py),
   [devel/dist_clean.sh](../devel/dist_clean.sh)
 

@@ -59,6 +59,83 @@ test("Export SVG downloads a light, neutral map from a highlighted dark canvas",
   await expect(edge).toHaveAttribute("stroke", "#5aabff");
 });
 
+test("Export SVG expands its viewBox to include an edge label outside the node bounds", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ Add row" }).click();
+  await enter_triple(page, 1, "Source", "points toward", "Target");
+
+  const label = page.locator("[data-edge-id] text");
+  await expect(label).toBeVisible({ timeout: 5000 });
+
+  // The map extent is normally based on bubble positions. Move the rendered
+  // arrow label beyond that envelope to model a clearance label at the map's
+  // upper edge. Export must preserve every rendered label, including this one.
+  await label.evaluate((element) => {
+    element.setAttribute("y", "-200");
+    for (const line of element.querySelectorAll("tspan")) {
+      line.setAttribute("y", "-200");
+    }
+  });
+
+  const download_promise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export SVG" }).click();
+  const download = await download_promise;
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve, reject) => {
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    stream.on("end", resolve);
+    stream.on("error", reject);
+  });
+  const content = Buffer.concat(chunks).toString("utf8");
+
+  const export_bounds = await page.evaluate((source) => {
+    const document_root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    document_root.setAttribute("style", "position: fixed; left: -10000px; top: 0");
+    document.body.append(document_root);
+    try {
+      const label = Array.from(document_root.querySelectorAll("text")).find((text) =>
+        text.textContent?.includes("points"),
+      );
+      if (!(label instanceof SVGTextElement)) {
+        throw new Error("Expected an exported edge label.");
+      }
+      const view_box = (document_root.getAttribute("viewBox") ?? "").split(/\s+/).map(Number);
+      const [left, top, width, height] = view_box;
+      if (
+        left === undefined ||
+        top === undefined ||
+        width === undefined ||
+        height === undefined ||
+        ![left, top, width, height].every(Number.isFinite)
+      ) {
+        throw new Error("Expected a numeric exported viewBox.");
+      }
+      const label_bounds = label.getBBox();
+      return {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        label_left: label_bounds.x,
+        label_top: label_bounds.y,
+        label_right: label_bounds.x + label_bounds.width,
+        label_bottom: label_bounds.y + label_bounds.height,
+      };
+    } finally {
+      document_root.remove();
+    }
+  }, content);
+
+  expect(export_bounds.label_top).toBeLessThan(-190);
+  expect(export_bounds.label_left).toBeGreaterThanOrEqual(export_bounds.left);
+  expect(export_bounds.label_top).toBeGreaterThanOrEqual(export_bounds.top);
+  expect(export_bounds.label_right).toBeLessThanOrEqual(export_bounds.right);
+  expect(export_bounds.label_bottom).toBeLessThanOrEqual(export_bounds.bottom);
+});
+
 test("Export PNG button downloads non-empty PNG", async ({ page }) => {
   await page.goto("/");
 

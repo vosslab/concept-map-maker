@@ -2,8 +2,27 @@
 
 ## 2026-12-11
 
+### Additions and New Features
+
+- Add a loopback CSV render API that uses the app served by `run_web_server.sh`. It returns
+  the app's SVG export or a one-page vector PDF for HTTP clients.
+- Add `--start-preview` to the render API so one command starts both the standard preview and
+  the API.
+- Add `page=letter` for CSV-to-PDF export. Reflow the map to fit US Letter with 0.6-inch margins,
+  choose portrait or landscape, and select a built-in shape and color palette per CSV.
+- Route crowded Letter edges around intervening bubbles and give their labels clearance along
+  the resulting paths.
+
 ### Fixes and Maintenance
 
+- Choose among center-out and layered arrangements for Letter maps. Size concept bubbles and
+  relationship corridors from their labels, then compare print scale, clearances, crossings,
+  and page aspect.
+- Move the local render API launcher and its browser renderer to `devel/`.
+- Include routed arrows and their labels in the export bounds so SVG, PNG, and API PDF exports
+  keep the entire map visible.
+- Color maps without a directed origin by distance from representative nodes in their upstream
+  cycles. Reserve the origin outline for nodes with no incoming arrows.
 - Synchronized shared style guides, tests, and repository support files from the starter template.
 - Synchronized shared style guides, tests, and repository support files from the starter template.
 - Restored Solid 2 TSX compilation through the official `@solidjs/compiler` in the esbuild

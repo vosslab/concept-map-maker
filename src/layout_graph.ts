@@ -117,6 +117,9 @@ export interface LayoutNode {
   w: number;
   h: number;
   label: string;
+  // The Letter profile wraps long concept labels. The regular editor leaves
+  // this undefined and continues to render its existing one-line bubbles.
+  label_lines?: readonly string[];
 }
 
 // The full layout result: one node per unique concept key, plus the overall
@@ -126,6 +129,15 @@ export interface LayoutResult {
   nodes: Map<ConceptKey, LayoutNode>;
   width: number;
   height: number;
+  // Extra export-only white space outside map geometry.
+  export_padding?: number;
+}
+
+// The two rank directions required by the editor and print-only layouts.
+export type LayoutDirection = "TB" | "LR";
+
+export interface LayoutOptions {
+  rankdir?: LayoutDirection;
 }
 
 //============================================
@@ -245,11 +257,12 @@ function is_complete_row(triple: Triple): boolean {
 function build_graph(
   triples: Triple[],
   labels: Map<ConceptKey, string>,
+  options: LayoutOptions,
 ): Graph<GraphLabel, DagreNodeLabel, DagreEdgeLabel> {
   const graph = new dagre.graphlib.Graph<GraphLabel, DagreNodeLabel, DagreEdgeLabel>();
   // top-down layered layout with greedy cycle breaking; constants documented above
   graph.setGraph({
-    rankdir: "TB",
+    rankdir: options.rankdir ?? "TB",
     acyclicer: "greedy",
     ranksep: RANK_SEP_PX,
     nodesep: NODE_SEP_PX,
@@ -325,11 +338,11 @@ function build_graph(
 // plus the overall canvas extent. Deterministic: identical triples always
 // produce identical coordinates. Never throws on a cyclic graph (greedy
 // acyclicer handles cycles internally).
-export function compute_layout(triples: Triple[]): LayoutResult {
+export function compute_layout(triples: Triple[], options: LayoutOptions = {}): LayoutResult {
   // gather unique concepts with their display labels
   const labels = collect_concepts(triples);
   // assemble and run the dagre layout
-  const graph = build_graph(triples, labels);
+  const graph = build_graph(triples, labels, options);
   dagre.layout(graph);
   // read back the laid-out center coordinates and sizes for each concept
   const nodes = new Map<ConceptKey, LayoutNode>();

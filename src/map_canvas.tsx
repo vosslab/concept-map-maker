@@ -27,6 +27,7 @@ import type { NodeBox, EdgeTriple, Point } from "./edge_geometry";
 import { assign_curvatures } from "./edge_geometry";
 import type { RouteEdge } from "./edge_routing";
 import { compute_route_curvatures } from "./edge_routing";
+import { compute_letter_routes } from "./letter_routes";
 import type { LabelEdgeInput } from "./label_layout";
 import { compute_label_positions } from "./label_layout";
 import { effective_extent, MAP_PADDING } from "./map_bounds";
@@ -62,6 +63,7 @@ interface Viewport {
 // the canvas renders standalone and exposes its element only when a caller asks.
 export interface MapCanvasProps {
   state: AppState;
+  letter_layout?: boolean;
   node_slot?: (key: ConceptKey, box: () => NodeBox) => JSX.Element;
   svg_ref?: (el: SVGSVGElement) => void;
 }
@@ -226,6 +228,18 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
     ),
   );
 
+  const letter_routes = createMemo(() => {
+    if (!props.letter_layout) {
+      return undefined;
+    }
+    return compute_letter_routes(
+      route_inputs(),
+      node_boxes(),
+      props.state.doc.theme.shape,
+      curvatures(),
+    );
+  });
+
   // minimal per-edge inputs for the centralized label placement pass, built from
   // the rendered edge set in stable array order (the placement priority order).
   const edge_inputs = (): LabelEdgeInput[] =>
@@ -249,6 +263,8 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
       node_box_list(),
       props.state.doc.theme.shape,
       curvatures(),
+      letter_routes(),
+      props.letter_layout,
     ),
   );
 
@@ -397,6 +413,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
               state={props.state}
               triple={edge().triple}
               curvature={curvatures().get(edge().triple.id) ?? 0}
+              routed_path={letter_routes()?.get(edge().triple.id)}
               from_box={edge().from_box}
               to_box={edge().to_box}
               // the pass contains every non-empty-verb edge; an empty-verb edge

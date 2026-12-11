@@ -49,6 +49,7 @@ const HIGHLIGHT_RING: Record<"from" | "to" | "both", string> = {
 // the static SVG export, where no app CSS is present.
 const LABEL_FONT = "Helvetica, Arial, sans-serif";
 const LABEL_FONT_SIZE = "14";
+const LABEL_LINE_HEIGHT = 15;
 
 // Base (non-origin) border color and width.
 const BASE_STROKE = "#555555";
@@ -226,6 +227,11 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
   const stroke_width = createMemo(() =>
     is_origin() ? ORIGIN_EMPHASIS.stroke_width : BASE_STROKE_WIDTH,
   );
+  // Letter export layouts may wrap concept labels to make space for the page
+  // aspect. Normal interactive layouts retain the existing one-line label.
+  const label_lines = createMemo(
+    () => props.state.layout().nodes.get(props.conceptKey)?.label_lines,
+  );
 
   // Render the primary shape with inline presentation attributes (export-safe).
   function render_shape(): JSX.Element {
@@ -356,7 +362,20 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
         dominant-baseline="central"
         style={{ "pointer-events": "none", "user-select": "none" }}
       >
-        {props.conceptKey}
+        {label_lines() === undefined
+          ? props.conceptKey
+          : label_lines()!.map((line, index) => (
+              <tspan
+                x={props.box().x}
+                dy={
+                  index === 0
+                    ? -(label_lines()!.length - 1) * (LABEL_LINE_HEIGHT / 2)
+                    : LABEL_LINE_HEIGHT
+                }
+              >
+                {line}
+              </tspan>
+            ))}
       </text>
     </g>
   );

@@ -1,0 +1,441 @@
+// Print-oriented candidate selection for concept maps.
+//
+// Letter export may scale a map into its 0.6in-margin page, but this module
+// never packs nodes to fill that box. A candidate first gets enough native room
+// for bubbles, relationship labels, and routes; only then do we judge its
+// physical print scale and drawing quality.
+
+import { centered_layouts } from "./centered_layout";
+import { assign_curvatures } from "./edge_geometry";
+import { LETTER_CONTENT_PX, LETTER_LAYOUT_PADDING_PX } from "./letter_page";
+import { compute_label_positions } from "./label_layout";
+import type { LabelEdgeInput } from "./label_layout";
+import { compute_layout } from "./layout_graph";
+import type { LayoutDirection, LayoutNode, LayoutResult } from "./layout_graph";
+import { label_box, wrap_verb_label } from "./label_wrap";
+import { concept_key } from "./types";
+import type { ConceptKey, Triple } from "./types";
+
+const CONCEPT_CHAR_WIDTH_PX = 7.6;
+const CONCEPT_MAX_TEXT_WIDTH_PX = 144;
+const CONCEPT_MIN_WIDTH_PX = 62;
+const CONCEPT_PADDING_X_PX = 13;
+const CONCEPT_LINE_HEIGHT_PX = 16;
+const CONCEPT_PADDING_Y_PX = 20;
+// Native clearances, not page-fit controls.
+const SIBLING_GAP_PX = 24;
+const LABEL_CORRIDOR_PX = 18;
+const EXPORT_PADDING_PX = LETTER_LAYOUT_PADDING_PX;
+const CONCEPT_FONT_PT = 10.5;
+const VERB_FONT_PT = 9;
+const MIN_CONCEPT_PRINT_PT = 8;
+const MIN_VERB_PRINT_PT = 7;
+
+interface RecordNode {
+  key: ConceptKey;
+  label: string;
+  lines: readonly string[];
+  w: number;
+  h: number;
+  rank: number;
+  order: number;
+}
+
+interface Candidate {
+  layout: LayoutResult;
+  score: number;
+}
+
+interface Rectangle {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function is_complete_row(triple: Triple): boolean {
+  return (
+    triple.from.trim().length > 0 && triple.verb.trim().length > 0 && triple.to.trim().length > 0
+  );
+}
+
+function collect_labels(triples: Triple[]): Map<ConceptKey, string> {
+  const labels = new Map<ConceptKey, string>();
+  for (const triple of triples) {
+    if (!is_complete_row(triple)) continue;
+    for (const raw of [triple.from, triple.to]) {
+      const key = concept_key(raw);
+      if (!labels.has(key)) labels.set(key, raw.trim());
+    }
+  }
+  return labels;
+}
+
+function wrap_concept_label(label: string): readonly string[] {
+  const lines: string[] = [];
+  let current = "";
+  for (const word of label.trim().split(/\s+/)) {
+    const next = current === "" ? word : `${current} ${word}`;
+    if (current !== "" && next.length * CONCEPT_CHAR_WIDTH_PX > CONCEPT_MAX_TEXT_WIDTH_PX) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current !== "") lines.push(current);
+  return lines;
+}
+
+function node_size(lines: readonly string[]): { w: number; h: number } {
+  const longest = Math.max(...lines.map((line) => line.length));
+  return {
+    w: Math.max(CONCEPT_MIN_WIDTH_PX, longest * CONCEPT_CHAR_WIDTH_PX + CONCEPT_PADDING_X_PX * 2),
+    h: lines.length * CONCEPT_LINE_HEIGHT_PX + CONCEPT_PADDING_Y_PX,
+  };
+}
+
+function sized_nodes(triples: Triple[]): Map<ConceptKey, LayoutNode> {
+  const nodes = new Map<ConceptKey, LayoutNode>();
+  for (const [key, label] of collect_labels(triples)) {
+    const label_lines = wrap_concept_label(label);
+    const size = node_size(label_lines);
+    nodes.set(key, { x: 0, y: 0, ...size, label, label_lines });
+  }
+  return nodes;
+}
+
+function rank_records(triples: Triple[], direction: LayoutDirection): RecordNode[][] {
+  const hinted = compute_layout(triples, { rankdir: direction });
+  const records: RecordNode[] = [];
+  for (const [key, node] of sized_nodes(triples)) {
+    const hint = hinted.nodes.get(key);
+    if (hint === undefined) throw new Error(`Dagre did not return a node for ${key}`);
+    records.push({
+      key,
+      label: node.label,
+      lines: node.label_lines ?? [],
+      w: node.w,
+      h: node.h,
+      rank: Math.round(direction === "TB" ? hint.y : hint.x),
+      order: Math.round(direction === "TB" ? hint.x : hint.y),
+    });
+  }
+  records.sort((left, right) => left.rank - right.rank || left.order - right.order);
+  const ranks: RecordNode[][] = [];
+  let prior: number | undefined;
+  for (const record of records) {
+    if (prior === undefined || record.rank !== prior) ranks.push([]);
+    ranks[ranks.length - 1]?.push(record);
+    prior = record.rank;
+  }
+  return ranks;
+}
+
+function hierarchical_layout(triples: Triple[], direction: LayoutDirection): LayoutResult {
+  const ranks = rank_records(triples, direction);
+  const rank_by_key = new Map(
+    ranks.flatMap((rank, index) => rank.map((node) => [node.key, index] as const)),
+  );
+  const gaps = ranks.map(() => LABEL_CORRIDOR_PX);
+  for (const { from, to, verb } of triples) {
+    const from_rank = rank_by_key.get(concept_key(from));
+    const to_rank = rank_by_key.get(concept_key(to));
+    if (from_rank === undefined || to_rank === undefined || from_rank === to_rank) continue;
+    const box = label_box(wrap_verb_label(verb));
+    const gap_size = direction === "TB" ? box.height : box.width;
+    // Reserve this label at one rank boundary. A bypass arrow crosses several
+    // boundaries but carries only one label.
+    const boundary = Math.floor((from_rank + to_rank) / 2);
+    gaps[boundary] = Math.max(gaps[boundary] ?? 0, gap_size + LABEL_CORRIDOR_PX);
+  }
+  const cross_sizes = ranks.map((rank) =>
+    rank.reduce(
+      (total, node, index) =>
+        total + (direction === "TB" ? node.w : node.h) + (index === 0 ? 0 : SIBLING_GAP_PX),
+      0,
+    ),
+  );
+  const broadest = Math.max(...cross_sizes, 0);
+  const nodes = new Map<ConceptKey, LayoutNode>();
+  let primary_cursor = EXPORT_PADDING_PX;
+  for (let rank_index = 0; rank_index < ranks.length; rank_index += 1) {
+    const rank = ranks[rank_index] ?? [];
+    const used = cross_sizes[rank_index] ?? 0;
+    const rank_primary = Math.max(...rank.map((node) => (direction === "TB" ? node.h : node.w)), 0);
+    let cross_cursor = EXPORT_PADDING_PX + (broadest - used) / 2;
+    for (const record of rank) {
+      const cross = direction === "TB" ? record.w : record.h;
+      const primary = direction === "TB" ? record.h : record.w;
+      nodes.set(record.key, {
+        x: direction === "TB" ? cross_cursor + cross / 2 : primary_cursor + primary / 2,
+        y: direction === "TB" ? primary_cursor + primary / 2 : cross_cursor + cross / 2,
+        w: record.w,
+        h: record.h,
+        label: record.label,
+        label_lines: record.lines,
+      });
+      cross_cursor += cross + SIBLING_GAP_PX;
+    }
+    primary_cursor += rank_primary + (rank_index < ranks.length - 1 ? (gaps[rank_index] ?? 0) : 0);
+  }
+  const primary_extent = Math.max(EXPORT_PADDING_PX * 2, primary_cursor + EXPORT_PADDING_PX);
+  return direction === "TB"
+    ? {
+        nodes,
+        width: broadest + EXPORT_PADDING_PX * 2,
+        height: primary_extent,
+        export_padding: EXPORT_PADDING_PX,
+      }
+    : {
+        nodes,
+        width: primary_extent,
+        height: broadest + EXPORT_PADDING_PX * 2,
+        export_padding: EXPORT_PADDING_PX,
+      };
+}
+
+function rect(node: LayoutNode): Rectangle {
+  return {
+    left: node.x - node.w / 2,
+    right: node.x + node.w / 2,
+    top: node.y - node.h / 2,
+    bottom: node.y + node.h / 2,
+  };
+}
+
+function intersects(left: Rectangle, right: Rectangle, padding = 0): boolean {
+  return (
+    left.left - padding < right.right &&
+    left.right + padding > right.left &&
+    left.top - padding < right.bottom &&
+    left.bottom + padding > right.top
+  );
+}
+
+function box_gap(left: Rectangle, right: Rectangle): number {
+  return Math.hypot(
+    Math.max(0, left.left - right.right, right.left - left.right),
+    Math.max(0, left.top - right.bottom, right.top - left.bottom),
+  );
+}
+
+function orientation(a: LayoutNode, b: LayoutNode, c: LayoutNode): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function segments_cross(a: LayoutNode, b: LayoutNode, c: LayoutNode, d: LayoutNode): boolean {
+  const ab_c = orientation(a, b, c);
+  const ab_d = orientation(a, b, d);
+  const cd_a = orientation(c, d, a);
+  const cd_b = orientation(c, d, b);
+  return ab_c > 0 !== ab_d > 0 && cd_a > 0 !== cd_b > 0;
+}
+
+function segment_hits_rect(from: LayoutNode, to: LayoutNode, box: Rectangle): boolean {
+  const corners: LayoutNode[] = [
+    { ...from, x: box.left, y: box.top },
+    { ...from, x: box.right, y: box.top },
+    { ...from, x: box.right, y: box.bottom },
+    { ...from, x: box.left, y: box.bottom },
+  ];
+  return (
+    segments_cross(from, to, corners[0]!, corners[1]!) ||
+    segments_cross(from, to, corners[1]!, corners[2]!) ||
+    segments_cross(from, to, corners[2]!, corners[3]!) ||
+    segments_cross(from, to, corners[3]!, corners[0]!)
+  );
+}
+
+function printable_scale(layout: LayoutResult): number {
+  const portrait = Math.min(
+    LETTER_CONTENT_PX.short / layout.width,
+    LETTER_CONTENT_PX.long / layout.height,
+  );
+  const landscape = Math.min(
+    LETTER_CONTENT_PX.long / layout.width,
+    LETTER_CONTENT_PX.short / layout.height,
+  );
+  return Math.max(portrait, landscape);
+}
+
+function label_clearance_penalty(layout: LayoutResult, triples: Triple[]): number {
+  const nodes = [...layout.nodes.values()];
+  const edges: LabelEdgeInput[] = [];
+  for (const { from, to, verb, id } of triples) {
+    const from_key = concept_key(from);
+    const to_key = concept_key(to);
+    const from_box = layout.nodes.get(from_key);
+    const to_box = layout.nodes.get(to_key);
+    if (from_box === undefined || to_box === undefined || verb.trim() === "") continue;
+    edges.push({ id, from_key, to_key, from_box, to_box, verb, is_self_loop: from_key === to_key });
+  }
+  const positions = compute_label_positions(
+    edges,
+    nodes,
+    "rounded",
+    assign_curvatures(edges),
+    undefined,
+    true,
+  );
+  const placed: Rectangle[] = [];
+  let penalty = 0;
+  for (const edge of edges) {
+    const point = positions.get(edge.id);
+    if (point === undefined) continue;
+    const { width, height } = label_box(wrap_verb_label(edge.verb));
+    const label = {
+      left: point.x - width / 2,
+      right: point.x + width / 2,
+      top: point.y - height / 2,
+      bottom: point.y + height / 2,
+    };
+    for (const node of nodes) {
+      const bubble = rect(node);
+      if (intersects(label, bubble)) penalty += 110;
+      else if (intersects(label, bubble, 4)) penalty += 20;
+    }
+    for (const other of placed) {
+      if (intersects(label, other, 4)) penalty += 100;
+    }
+    placed.push(label);
+  }
+  return penalty;
+}
+
+function score_candidate(layout: LayoutResult, triples: Triple[], centered: boolean): number {
+  const nodes = [...layout.nodes.entries()];
+  const edges = triples.filter(is_complete_row).map((triple) => ({
+    from: concept_key(triple.from),
+    to: concept_key(triple.to),
+    verb: triple.verb,
+  }));
+  const scale = printable_scale(layout);
+  let clearance_cost = 0;
+  let overlaps = 0;
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const left = rect(nodes[i]![1]);
+      const right = rect(nodes[j]![1]);
+      clearance_cost += Math.max(0, 8 - box_gap(left, right) * scale * 0.75) * 28;
+      if (intersects(left, right)) overlaps += 1;
+    }
+  }
+  let crossings = 0;
+  let obstacles = 0;
+  const label_boxes: Rectangle[] = [];
+  for (let index = 0; index < edges.length; index += 1) {
+    const edge = edges[index]!;
+    const from = layout.nodes.get(edge.from);
+    const to = layout.nodes.get(edge.to);
+    if (from === undefined || to === undefined || edge.from === edge.to) continue;
+    for (const [key, node] of nodes) {
+      if (key !== edge.from && key !== edge.to && segment_hits_rect(from, to, rect(node)))
+        obstacles += 1;
+    }
+    const box = label_box(wrap_verb_label(edge.verb));
+    const label: Rectangle = {
+      left: (from.x + to.x - box.width) / 2,
+      right: (from.x + to.x + box.width) / 2,
+      top: (from.y + to.y - box.height) / 2,
+      bottom: (from.y + to.y + box.height) / 2,
+    };
+    label_boxes.push(label);
+    for (const [key, node] of nodes) {
+      if (key !== edge.from && key !== edge.to && intersects(label, rect(node), 6)) obstacles += 1;
+    }
+    for (let other = 0; other < index; other += 1) {
+      const peer = edges[other]!;
+      if (
+        edge.from === peer.from ||
+        edge.from === peer.to ||
+        edge.to === peer.from ||
+        edge.to === peer.to
+      ) {
+        continue;
+      }
+      const peer_from = layout.nodes.get(peer.from);
+      const peer_to = layout.nodes.get(peer.to);
+      if (
+        peer_from !== undefined &&
+        peer_to !== undefined &&
+        segments_cross(from, to, peer_from, peer_to)
+      ) {
+        crossings += 1;
+      }
+    }
+  }
+  let label_congestion = 0;
+  for (let i = 0; i < label_boxes.length; i += 1) {
+    for (let j = i + 1; j < label_boxes.length; j += 1) {
+      if (intersects(label_boxes[i]!, label_boxes[j]!, 4)) label_congestion += 1;
+    }
+  }
+  // Prefer a useful silhouette among fully spaced candidates. This term
+  // will never move nodes or make a collision fit.
+  const aspect = Math.max(layout.width, layout.height) / Math.min(layout.width, layout.height);
+  const letter_aspect = LETTER_CONTENT_PX.long / LETTER_CONTENT_PX.short;
+  const aspect_cost = Math.max(0, Math.abs(Math.log(aspect / letter_aspect)) - 0.14) * 1100;
+  const concept_deficit = Math.max(0, MIN_CONCEPT_PRINT_PT - CONCEPT_FONT_PT * scale);
+  const verb_deficit = Math.max(0, MIN_VERB_PRINT_PT - VERB_FONT_PT * scale);
+  const degree = new Map<ConceptKey, number>();
+  for (const { from, to } of edges) {
+    degree.set(from, (degree.get(from) ?? 0) + 1);
+    if (from !== to) degree.set(to, (degree.get(to) ?? 0) + 1);
+  }
+  const largest_degree = Math.max(0, ...degree.values());
+  const branch_bonus = centered ? Math.min(4, Math.max(0, largest_degree - 3)) * 40 : 0;
+  return (
+    // Readable physical type is a release constraint, not an optimization for
+    // page utilization. A structurally tidy candidate that prints at 2.7pt
+    // must never win over a less elegant but readable map.
+    scale * 900 +
+    branch_bonus -
+    aspect_cost -
+    concept_deficit * 520 -
+    verb_deficit * 520 -
+    overlaps * 10_000 -
+    clearance_cost -
+    crossings * 75 -
+    obstacles * 52 -
+    label_congestion * 46
+  );
+}
+
+function candidate(layout: LayoutResult, triples: Triple[], centered: boolean): Candidate {
+  // Centered candidates carry their own internal perimeter clearance. Export
+  // padding is only additional white space outside the measured drawing and
+  // stays consistent with the rest of the Letter export path.
+  const printable_layout = { ...layout, export_padding: EXPORT_PADDING_PX };
+  return {
+    layout: printable_layout,
+    score: score_candidate(printable_layout, triples, centered),
+  };
+}
+
+export function compute_letter_layout(triples: Triple[]): LayoutResult {
+  if (triples.every((triple) => !is_complete_row(triple))) {
+    return { nodes: new Map(), width: 0, height: 0, export_padding: EXPORT_PADDING_PX };
+  }
+  const candidates = [
+    candidate(hierarchical_layout(triples, "TB"), triples, false),
+    candidate(hierarchical_layout(triples, "LR"), triples, false),
+    ...centered_layouts(triples, sized_nodes(triples)).map((layout) =>
+      candidate(layout, triples, true),
+    ),
+  ];
+  const finalists = candidates.sort((left, right) => right.score - left.score).slice(0, 6);
+  let best = finalists[0];
+  if (best === undefined) throw new Error("Letter layout requires at least one candidate");
+  // The straight-edge preflight has conservative rectangles and does not yet
+  // know the theme or the detour paths. Use it to break close comparisons.
+  let score = best.score - 0.3 * label_clearance_penalty(best.layout, triples);
+  for (const next of finalists.slice(1)) {
+    const refined_score = next.score - 0.3 * label_clearance_penalty(next.layout, triples);
+    if (refined_score > score) {
+      best = next;
+      score = refined_score;
+    }
+  }
+  return best.layout;
+}

@@ -6,6 +6,7 @@ import type { JSX } from "@solidjs/web";
 
 import { create_app_state, browser_storage } from "./app_state";
 import type { AppState, StorageLike } from "./app_state";
+import { compute_letter_layout } from "./letter_layout";
 import { TriplesTable } from "./triples_table";
 import { MapCanvas } from "./map_canvas";
 import { MapMoveControls } from "./map_move_controls";
@@ -75,6 +76,18 @@ function apply_ratio(main_el: HTMLElement, ratio: number): void {
   main_el.style.setProperty("--editor-ratio", `${ratio}%`);
 }
 
+// The render adapter requests this query-only mode before importing a CSV. It
+// selects the print layout while keeping localStorage untouched, so an export
+// job cannot replace a student's working map.
+function is_letter_layout_request(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const query = new URLSearchParams(window.location.search);
+  const requested = query.get("layout") === "letter";
+  return requested;
+}
+
 // ============================================
 // App shell
 // ============================================
@@ -82,8 +95,12 @@ function apply_ratio(main_el: HTMLElement, ratio: number): void {
 export function App(): JSX.Element {
   // Construct the single reactive state root for the entire app.
   // browser_storage() resolves window.localStorage safely for non-browser envs.
-  const storage = browser_storage();
-  const state: AppState = create_app_state(storage);
+  const letter_layout = is_letter_layout_request();
+  const storage = letter_layout ? null : browser_storage();
+  const state: AppState = create_app_state(
+    storage,
+    letter_layout ? compute_letter_layout : undefined,
+  );
 
   // Wire the resolved map-theme MutationObserver (data-ui-theme attribute)
   // under this component's owner so it disconnects if the shell unmounts. The
@@ -295,6 +312,7 @@ export function App(): JSX.Element {
           {/* Inject the themed, draggable ConceptNode into the canvas node slot. */}
           <MapCanvas
             state={state}
+            letter_layout={letter_layout}
             node_slot={(key, box) => <ConceptNode conceptKey={key} box={box} state={state} />}
             svg_ref={(el) => set_svg_el(el)}
           />

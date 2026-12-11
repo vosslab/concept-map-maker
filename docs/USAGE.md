@@ -110,14 +110,42 @@ source source_me.sh && python3 tests/meta/e2e/e2e_reset_routing.py
 
 ## Concept map app
 
-Run `bash build_github_pages.sh` then `bash run_web_server.sh` to use the app locally. The
-production build is written to `dist/`.
+Run `./run_web_server.sh` to build and serve the app locally. The production build is written
+to `dist/`.
 
 Enter concepts and verb phrases in the triples table; the map and rubric update as the rows
 change. Drag bubbles to adjust map geometry. **Move concept** uses labeled direction controls
 to make the selected movement explicit. Focus in the table highlights the committed concept;
 cell drafts remain editable until committed. The document, including geometry overrides,
 autosaves in the browser.
+
+### Render CSV over HTTP
+
+Start the render API and the standard local preview from the Concept Map Maker repository.
+The preview starts without opening a browser window. The API uses the Chromium installed by
+the [Playwright setup](INSTALL.md#install-steps) to run the app's SVG exporter.
+
+```bash
+source source_me.sh && python3 devel/serve_concept_maps.py \
+  --start-preview --app-port 18275 --port 18276
+```
+
+If a preview is already running, omit `--start-preview` and give its port with `--app-port`.
+
+When the API prints its address, send the CSV as the HTTP request body.
+
+```bash
+curl --fail-with-body -H 'Content-Type: text/csv' --data-binary @map.csv \
+  'http://127.0.0.1:18276/render?format=pdf&page=letter' -o map.pdf
+```
+
+`page=letter` lays out the map for a single US Letter page with 0.6-inch margins. Concept Map
+Maker compares center-out and layered arrangements for label size, space around bubbles and
+arrows, and fit in portrait or landscape. The CSV determines a repeatable selection of one of
+the built-in bubble shapes and color palettes.
+
+To export at the standard diagram size, use `format=pdf` or `format=svg` without `page=letter`.
+The local endpoint returns a JSON error with a non-success status when a request fails.
 
 ### Examples picker
 

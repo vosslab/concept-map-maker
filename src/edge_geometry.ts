@@ -167,7 +167,12 @@ function clip_rounded(box: NodeBox, dir_x: number, dir_y: number): Point {
 }
 
 // Dispatch to the correct boundary clipper for a shape.
-function clip_boundary(box: NodeBox, dir_x: number, dir_y: number, shape: ThemeShape): Point {
+export function clip_boundary(
+  box: NodeBox,
+  dir_x: number,
+  dir_y: number,
+  shape: ThemeShape,
+): Point {
   if (shape === "oval") {
     return clip_oval(box, dir_x, dir_y);
   }
@@ -302,6 +307,18 @@ const LABEL_NORMAL_OFFSETS_PX: number[] = [
   -1.6 * LABEL_LINE_H_PX,
 ];
 
+// Dense printed maps can contain a label whose ordinary on-curve band is fully
+// blocked. These extra samples are considered only after the ordinary placement
+// overlaps an obstacle. They reach a little farther along and beside the same
+// curve while remaining visibly associated with that arrow.
+const DENSE_LABEL_SAMPLE_TS: number[] = [0.15, 0.85, 0.1, 0.9];
+const DENSE_LABEL_NORMAL_OFFSETS_PX: number[] = [
+  2.4 * LABEL_LINE_H_PX,
+  -2.4 * LABEL_LINE_H_PX,
+  3.6 * LABEL_LINE_H_PX,
+  -3.6 * LABEL_LINE_H_PX,
+];
+
 // Signed clearance between two axis-aligned boxes centered at (ax, ay) and
 // (bx, by) with the given half extents. Positive means the boxes are fully
 // clear by that many pixels (separated on at least one axis); negative means
@@ -385,14 +402,66 @@ export function place_edge_label(
   cubic: CubicControlPoints,
   verb: string,
   obstacles: NodeBox[],
+  prefer_near_curve = false,
 ): Point {
   // wrapped label dimensions plus a small clearance margin form the label AABB
   const lines = wrap_verb_label(verb);
   const size = label_box(lines);
   const label_half_w = size.width / 2 + LABEL_CLEAR_MARGIN_PX;
   const label_half_h = size.height / 2 + LABEL_CLEAR_MARGIN_PX;
-  // track the best point seen: center-first iteration plus strict-greater means
-  // the most central maximum-clearance point wins any tie
+  const ordinary = best_label_point(
+    cubic,
+    label_half_w,
+    label_half_h,
+    obstacles,
+    LABEL_SAMPLE_TS,
+    LABEL_NORMAL_OFFSETS_PX,
+    prefer_near_curve,
+  );
+  // The normal placement remains exact whenever it clears. Dense candidates are
+  // a bounded recovery only for a genuine overlap.
+  if (ordinary.score >= 0) {
+    return ordinary.point;
+  }
+  const dense = best_label_point(
+    cubic,
+    label_half_w,
+    label_half_h,
+    obstacles,
+    [...LABEL_SAMPLE_TS, ...DENSE_LABEL_SAMPLE_TS],
+    [...LABEL_NORMAL_OFFSETS_PX, ...DENSE_LABEL_NORMAL_OFFSETS_PX],
+  );
+  const nearest_clear = nearest_clear_label_point(
+    cubic,
+    label_half_w,
+    label_half_h,
+    obstacles,
+    ordinary.point,
+    [...LABEL_SAMPLE_TS, ...DENSE_LABEL_SAMPLE_TS],
+    [...LABEL_NORMAL_OFFSETS_PX, ...DENSE_LABEL_NORMAL_OFFSETS_PX],
+  );
+  // In a recovered dense case, a nearby clear label is preferable to one that
+  // merely maximizes open space far from its arrow. If none clears, keep the
+  // least-overlapping dense point.
+  return nearest_clear ?? dense.point;
+}
+
+interface LabelPointResult {
+  point: Point;
+  score: number;
+}
+
+// Score a bounded grid of positions around the visible cubic. Candidate order
+// is meaningful because ties preserve the most central, least-displaced point.
+function best_label_point(
+  cubic: CubicControlPoints,
+  label_half_w: number,
+  label_half_h: number,
+  obstacles: NodeBox[],
+  sample_ts: readonly number[],
+  normal_offsets: readonly number[],
+  prefer_near_curve = false,
+): LabelPointResult {
   let best_point = cubic_point(
     cubic.x0,
     cubic.y0,
@@ -405,10 +474,8 @@ export function place_edge_label(
     0.5,
   );
   let best_score = -Infinity;
-  // iterate the 2D candidate set: each along-curve sample t crossed with each
-  // perpendicular offset. t-first then offset-inner keeps the centered, no-offset
-  // anchor (t = 0.5, offset 0) the first candidate evaluated.
-  for (const t of LABEL_SAMPLE_TS) {
+  let best_clearance = -Infinity;
+  for (const t of sample_ts) {
     // base point on the curve at this parameter
     const base = cubic_point(
       cubic.x0,
@@ -435,7 +502,7 @@ export function place_edge_label(
       cubic.y3,
       t,
     );
-    for (const offset of LABEL_NORMAL_OFFSETS_PX) {
+    for (const offset of normal_offsets) {
       // candidate point = on-curve base shifted sideways along the unit normal
       const point = {
         x: base.x + normal.x * offset,
@@ -450,14 +517,78 @@ export function place_edge_label(
         label_half_h,
         obstacles,
       );
-      // strict greater keeps the earlier (more central, less offset) point on a tie
-      if (worst_clearance > best_score) {
-        best_score = worst_clearance;
+      // On paper a label should remain close enough to identify its arrow.
+      // Once it clears, more empty space is less useful than a smaller offset.
+      const score =
+        prefer_near_curve && worst_clearance >= 0
+          ? Math.min(worst_clearance, LABEL_CLEAR_MARGIN_PX) - Math.abs(offset)
+          : worst_clearance;
+      const clears = worst_clearance >= 0;
+      const best_clears = best_clearance >= 0;
+      if ((clears && !best_clears) || (clears === best_clears && score > best_score)) {
+        best_score = score;
+        best_clearance = worst_clearance;
         best_point = point;
       }
     }
   }
-  return best_point;
+  return { point: best_point, score: best_clearance };
+}
+
+function nearest_clear_label_point(
+  cubic: CubicControlPoints,
+  label_half_w: number,
+  label_half_h: number,
+  obstacles: NodeBox[],
+  origin: Point,
+  sample_ts: readonly number[],
+  normal_offsets: readonly number[],
+): Point | null {
+  let nearest: Point | null = null;
+  let nearest_distance_squared = Infinity;
+  for (const t of sample_ts) {
+    const base = cubic_point(
+      cubic.x0,
+      cubic.y0,
+      cubic.x1,
+      cubic.y1,
+      cubic.x2,
+      cubic.y2,
+      cubic.x3,
+      cubic.y3,
+      t,
+    );
+    const normal = cubic_normal(
+      cubic.x0,
+      cubic.y0,
+      cubic.x1,
+      cubic.y1,
+      cubic.x2,
+      cubic.y2,
+      cubic.x3,
+      cubic.y3,
+      t,
+    );
+    for (const offset of normal_offsets) {
+      const point = { x: base.x + normal.x * offset, y: base.y + normal.y * offset };
+      const clearance = label_min_clearance(
+        point.x,
+        point.y,
+        label_half_w,
+        label_half_h,
+        obstacles,
+      );
+      if (clearance < 0) continue;
+      const dx = point.x - origin.x;
+      const dy = point.y - origin.y;
+      const distance_squared = dx * dx + dy * dy;
+      if (distance_squared < nearest_distance_squared) {
+        nearest = point;
+        nearest_distance_squared = distance_squared;
+      }
+    }
+  }
+  return nearest;
 }
 
 //============================================

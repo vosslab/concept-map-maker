@@ -1,23 +1,90 @@
 // Graph depth computation for the Concept Map Maker app.
 //
 // Computes BFS depth from origin concepts, where origin = in-degree 0 AND
-// out-degree > 0. Isolated concepts (in-degree 0, out-degree 0) are excluded
-// from the origin set and are assigned a fallback depth.
+// out-degree > 0. A graph made entirely of cycles has no such origin, so its
+// source strongly connected components contribute deterministic depth seeds.
 //
 // Pure TypeScript, no Solid/DOM imports.
 
 import { concept_key } from "./types.js";
 import type { Triple, ConceptKey } from "./types.js";
+import { Graph, alg } from "@dagrejs/graphlib";
 
 //============================================
 // DepthResult
 //============================================
 // Return type for compute_depths.
 export interface DepthResult {
-  // BFS depth from the nearest origin, or fallback depth for unreachable nodes.
+  // BFS depth from the nearest origin or cycle fallback seed.
   depth_by_key: Map<ConceptKey, number>;
   // Set of origin concept keys (in-degree 0, out-degree > 0).
   origin_keys: Set<ConceptKey>;
+}
+
+//============================================
+// cycle_depth_seeds
+//============================================
+// Select one stable seed from every source strongly connected component. This
+// gives rootless cyclic maps a useful depth gradient while keeping origin_keys
+// reserved for the semantic in-degree-zero definition used by the UI emphasis.
+function cycle_depth_seeds(
+  out_edges: ReadonlyMap<ConceptKey, ReadonlySet<ConceptKey>>,
+): Set<ConceptKey> {
+  const graph = new Graph();
+  for (const [key, neighbors] of out_edges) {
+    graph.setNode(key);
+    for (const neighbor of neighbors) {
+      graph.setEdge(key, neighbor);
+    }
+  }
+
+  const components = alg.tarjan(graph) as ConceptKey[][];
+  const component_by_key = new Map<ConceptKey, number>();
+  for (const [index, component] of components.entries()) {
+    for (const key of component) {
+      component_by_key.set(key, index);
+    }
+  }
+
+  const has_incoming_component_edge = new Set<number>();
+  for (const [key, neighbors] of out_edges) {
+    const source_index = component_by_key.get(key);
+    for (const neighbor of neighbors) {
+      const target_index = component_by_key.get(neighbor);
+      if (
+        source_index !== undefined &&
+        target_index !== undefined &&
+        source_index !== target_index
+      ) {
+        has_incoming_component_edge.add(target_index);
+      }
+    }
+  }
+
+  const seeds = new Set<ConceptKey>();
+  for (const [index] of components.entries()) {
+    if (has_incoming_component_edge.has(index)) {
+      continue;
+    }
+    // Iterate the input order, not Tarjan's stack order, so equal candidates
+    // get a stable first-seen tie break.
+    let seed: ConceptKey | undefined;
+    let largest_out_degree = -1;
+    for (const key of out_edges.keys()) {
+      if (component_by_key.get(key) !== index) {
+        continue;
+      }
+      const out_degree = out_edges.get(key)?.size ?? 0;
+      if (out_degree > largest_out_degree) {
+        seed = key;
+        largest_out_degree = out_degree;
+      }
+    }
+    if (seed !== undefined) {
+      seeds.add(seed);
+    }
+  }
+  return seeds;
 }
 
 //============================================
@@ -27,10 +94,9 @@ export interface DepthResult {
 // the given triples.
 //
 // Only complete rows are used (from, verb, and to all non-blank after trim).
-// Multi-source BFS from all origins simultaneously. Nodes unreachable from
-// any origin (including cycle members not fed by an origin) receive a
-// fallback depth of (max reached depth + 1). When no origins exist, all
-// nodes get depth 0.
+// Multi-source BFS from all origins simultaneously. A cyclic graph without
+// origins starts from deterministic source-component seeds. Nodes unreachable
+// from true origins receive a fallback depth of (max reached depth + 1).
 export function compute_depths(triples: Triple[]): DepthResult {
   // Filter to complete rows only: from, verb, to all non-blank after trim
   const complete = triples.filter(
@@ -74,17 +140,14 @@ export function compute_depths(triples: Triple[]): DepthResult {
 
   const depth_by_key = new Map<ConceptKey, number>();
 
-  // When no origins exist, assign depth 0 to all nodes and return early
-  if (origin_keys.size === 0) {
-    for (const key of all_keys) {
-      depth_by_key.set(key, 0);
-    }
-    return { depth_by_key, origin_keys };
-  }
+  // A rootless map is often a legitimate conceptual cycle. Seed the source
+  // components so the palette still expresses graph structure. These seeds are
+  // deliberately not added to origin_keys because they are not true origins.
+  const depth_seeds = origin_keys.size > 0 ? origin_keys : cycle_depth_seeds(out_edges);
 
-  // Multi-source BFS from all origins simultaneously
+  // Multi-source BFS from true origins or deterministic cycle seeds.
   const queue: Array<{ key: ConceptKey; depth: number }> = [];
-  for (const key of origin_keys) {
+  for (const key of depth_seeds) {
     depth_by_key.set(key, 0);
     queue.push({ key, depth: 0 });
   }
@@ -108,8 +171,7 @@ export function compute_depths(triples: Triple[]): DepthResult {
     }
   }
 
-  // Assign fallback depth to nodes unreachable from any origin
-  // (e.g. isolated concepts, cycle members not fed by an origin)
+  // Assign fallback depth to nodes unreachable from the selected BFS seeds.
   const fallback_depth = max_reached_depth + 1;
   for (const key of all_keys) {
     if (!depth_by_key.has(key)) {

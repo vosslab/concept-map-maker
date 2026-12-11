@@ -22,7 +22,7 @@
 // sizing modules.
 
 import type { ThemeShape } from "./types.ts";
-import type { NodeBox, Point, EdgeGeometry } from "./edge_geometry";
+import type { CubicControlPoints, NodeBox, Point, EdgeGeometry } from "./edge_geometry";
 import { edge_path, self_loop_path, place_edge_label, label_min_clearance } from "./edge_geometry";
 import { wrap_verb_label, label_box, LABEL_CLEAR_MARGIN_PX } from "./label_wrap";
 
@@ -76,6 +76,8 @@ export function compute_label_positions(
   node_boxes: NodeBox[],
   shape: ThemeShape,
   curvatures: Map<string, number>,
+  routed_paths?: ReadonlyMap<string, readonly Point[]>,
+  prefer_near_curve = false,
 ): Map<string, Point> {
   const positions = new Map<string, Point>();
   // start with a copy so the caller's node-box list is never mutated; labels are
@@ -99,8 +101,16 @@ export function compute_label_positions(
     if (drawn.length === 1) {
       const edge = drawn[0];
       if (edge !== undefined) {
-        const geometry = edge_geometry_for(edge, shape, curvatures);
-        const pos = place_edge_label(geometry.cubic, edge.verb, obstacles);
+        const route = routed_paths?.get(edge.id);
+        const pos =
+          route === undefined
+            ? place_edge_label(
+                edge_geometry_for(edge, shape, curvatures).cubic,
+                edge.verb,
+                obstacles,
+                prefer_near_curve,
+              )
+            : place_routed_label(route, edge.verb, obstacles, prefer_near_curve);
         positions.set(edge.id, pos);
         add_label_obstacle(obstacles, pos, edge.verb);
       }
@@ -119,7 +129,18 @@ export function compute_label_positions(
       if (edge === undefined || lane_offset === undefined) {
         continue;
       }
-      const pos = place_laned_label(axis, lane_offset, edge.verb, obstacles);
+      const route = routed_paths?.get(edge.id);
+      let pos =
+        route === undefined
+          ? place_laned_label(axis, lane_offset, edge.verb, obstacles)
+          : place_routed_label(route, edge.verb, obstacles, prefer_near_curve);
+      if (route === undefined && label_clearance(pos, edge.verb, obstacles) < 0) {
+        // A lane only gives up its orderly shared axis after it exhausts the
+        // bounded outward nudge. The curve search retains arrow attachment and
+        // gets the dense-label recovery band from place_edge_label.
+        const geometry = edge_geometry_for(edge, shape, curvatures);
+        pos = place_edge_label(geometry.cubic, edge.verb, obstacles, prefer_near_curve);
+      }
       positions.set(edge.id, pos);
       // append this label's AABB so every later edge (and later group) treats it
       // as an obstacle, preserving cross-group avoidance and determinism
@@ -129,10 +150,132 @@ export function compute_label_positions(
   return positions;
 }
 
+// Select a label position from the most central useful sections of a routed
+// polyline. Each segment is a linear cubic, so the regular curve-label placer
+// supplies the same wrapping, clearance, and bounded dense recovery as normal
+// edges. This keeps labels attached to the actual detour instead of its old
+// direct chord.
+function place_routed_label(
+  route: readonly Point[],
+  verb: string,
+  obstacles: NodeBox[],
+  prefer_near_curve: boolean,
+): Point {
+  const segments = routed_segments(route);
+  if (segments.length === 0) {
+    // A malformed route cannot be drawn meaningfully; retain a deterministic,
+    // harmless fallback rather than making label layout fail.
+    return { x: 0, y: 0 };
+  }
+  const first_segment = segments[0];
+  if (first_segment === undefined) {
+    return { x: 0, y: 0 };
+  }
+  let best = place_edge_label(first_segment.cubic, verb, obstacles, prefer_near_curve);
+  let best_clearance = label_clearance(best, verb, obstacles);
+  let nearest_clear: Point | undefined;
+  let nearest_clear_distance = Infinity;
+  for (const segment of segments) {
+    const point = place_edge_label(segment.cubic, verb, obstacles, prefer_near_curve);
+    const clearance = label_clearance(point, verb, obstacles);
+    const dx = point.x - segment.route_midpoint.x;
+    const dy = point.y - segment.route_midpoint.y;
+    const distance = dx * dx + dy * dy;
+    if (clearance >= 0 && distance < nearest_clear_distance) {
+      nearest_clear = point;
+      nearest_clear_distance = distance;
+    }
+    if (clearance > best_clearance) {
+      best = point;
+      best_clearance = clearance;
+    }
+  }
+  return nearest_clear ?? best;
+}
+
+interface RoutedSegment {
+  cubic: CubicControlPoints;
+  route_midpoint: Point;
+  central_distance: number;
+  length: number;
+}
+
+// Prefer up to four long route segments nearest the route's arc-length center.
+function routed_segments(route: readonly Point[]): RoutedSegment[] {
+  const raw: Array<{ start: Point; end: Point; length: number; midpoint_distance: number }> = [];
+  let total_length = 0;
+  for (let index = 1; index < route.length; index += 1) {
+    const start = route[index - 1];
+    const end = route[index];
+    if (start === undefined || end === undefined) continue;
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    if (length === 0) continue;
+    raw.push({ start, end, length, midpoint_distance: total_length + length / 2 });
+    total_length += length;
+  }
+  const route_midpoint = point_at_route_distance(raw, total_length / 2);
+  return raw
+    .map((segment) => ({
+      cubic: linear_cubic(segment.start, segment.end),
+      route_midpoint,
+      central_distance: Math.abs(segment.midpoint_distance - total_length / 2),
+      length: segment.length,
+    }))
+    .sort((a, b) => a.central_distance - b.central_distance || b.length - a.length)
+    .slice(0, 4);
+}
+
+function point_at_route_distance(
+  segments: readonly { start: Point; end: Point; length: number }[],
+  target: number,
+): Point {
+  let traversed = 0;
+  for (const segment of segments) {
+    if (traversed + segment.length >= target) {
+      const fraction = (target - traversed) / segment.length;
+      return {
+        x: segment.start.x + (segment.end.x - segment.start.x) * fraction,
+        y: segment.start.y + (segment.end.y - segment.start.y) * fraction,
+      };
+    }
+    traversed += segment.length;
+  }
+  return segments[segments.length - 1]?.end ?? { x: 0, y: 0 };
+}
+
+function linear_cubic(start: Point, end: Point): CubicControlPoints {
+  const dx = (end.x - start.x) / 3;
+  const dy = (end.y - start.y) / 3;
+  return {
+    x0: start.x,
+    y0: start.y,
+    x1: start.x + dx,
+    y1: start.y + dy,
+    x2: start.x + dx * 2,
+    y2: start.y + dy * 2,
+    x3: end.x,
+    y3: end.y,
+  };
+}
+
 // Append a placed label's AABB to the obstacle set so later labels avoid it.
 function add_label_obstacle(obstacles: NodeBox[], pos: Point, verb: string): void {
   const size = label_box(wrap_verb_label(verb));
   obstacles.push({ x: pos.x, y: pos.y, w: size.width, h: size.height });
+}
+
+// Return the production clearance score for a placed label against the current
+// node and earlier-label obstacles.
+function label_clearance(pos: Point, verb: string, obstacles: NodeBox[]): number {
+  const size = label_box(wrap_verb_label(verb));
+  const clearance = label_min_clearance(
+    pos.x,
+    pos.y,
+    size.width / 2 + LABEL_CLEAR_MARGIN_PX,
+    size.height / 2 + LABEL_CLEAR_MARGIN_PX,
+    obstacles,
+  );
+  return clearance;
 }
 
 //============================================

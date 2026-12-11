@@ -320,6 +320,43 @@ test("laned label overlapping a node box is nudged clear of it", () => {
   );
 });
 
+test("dense label uses the bounded curve recovery band after ordinary placement is blocked", () => {
+  // The ordinary +/-22px label band cannot clear this broad intermediate bubble.
+  // A bounded additional band on the same arrow can, and keeps the label readable
+  // without changing placement for ordinary, already-clear maps.
+  const from_box = { x: 0, y: 0, w: 80, h: 40 };
+  const to_box = { x: 600, y: 0, w: 80, h: 40 };
+  const blocked_middle = { x: 300, y: 0, w: 460, h: 50 };
+  const edges = [
+    {
+      id: "dense",
+      from_box,
+      to_box,
+      verb: "is connected through",
+      is_self_loop: false,
+      from_key: "source",
+      to_key: "target",
+    },
+  ];
+  const positions = compute_label_positions(
+    edges,
+    [from_box, to_box, blocked_middle],
+    "rect",
+    curvatures_for(edges),
+  );
+  const pos = positions.get("dense");
+  assert.ok(pos !== undefined);
+  const size = label_box(wrap_verb_label("is connected through"));
+  const gap_x =
+    Math.abs(pos.x - blocked_middle.x) -
+    (size.width / 2 + LABEL_CLEAR_MARGIN_PX + blocked_middle.w / 2);
+  const gap_y =
+    Math.abs(pos.y - blocked_middle.y) -
+    (size.height / 2 + LABEL_CLEAR_MARGIN_PX + blocked_middle.h / 2);
+  assert.ok(gap_x >= 0 || gap_y >= 0, "recovered label must clear the blocking node");
+  assert.ok(Math.abs(pos.y) > 22.5, `expected extended label band, got y=${pos.y}`);
+});
+
 //============================================
 // clear single edge keeps the midpoint (no lane shift)
 //============================================

@@ -31,11 +31,10 @@ test("empty triples returns empty maps", () => {
 });
 
 //============================================
-// isolated concept exclusion from origins
+// leaf exclusion from origins
 //============================================
-test("isolated concept (no edges) is not an origin", () => {
-  // "alpha" has no edges (in-degree 0, out-degree 0) — must NOT be an origin
-  // "alpha -> beta" creates one non-isolated edge pair
+test("leaf concept is not an origin", () => {
+  // "alpha -> beta" creates one non-isolated edge pair.
   const triples = [{ id: "t1", from: "alpha", verb: "leads to", to: "beta" }];
   const result = compute_depths(triples);
   // alpha: in=0, out=1 -> origin
@@ -44,15 +43,7 @@ test("isolated concept (no edges) is not an origin", () => {
   assert.ok(!is_origin(result, "beta"), "beta must not be origin");
 });
 
-test("isolated concept receives fallback depth, not origin status", () => {
-  // Inject a truly isolated concept by adding a triple from it to itself
-  // (self-loop: in>0) — actually easier: just test that an isolated node
-  // in the graph (no from or to rows) is not considered an origin.
-  // We simulate isolation by building a disconnected triplet where "orphan"
-  // only appears as from AND to in a self-loop (in=1, out=1 -> not isolated).
-  // Instead we test via a linear chain plus an isolated node not in any triple.
-  // An isolated node never appears in any triple, so it won't be in depth_by_key at all.
-  // Test that a node with in>0 is not an origin.
+test("rootless cycle uses a deterministic depth seed without changing origin status", () => {
   const triples = [
     { id: "t1", from: "root", verb: "leads to", to: "child" },
     { id: "t2", from: "child", verb: "leads to", to: "root" }, // cycle, no origin
@@ -61,9 +52,18 @@ test("isolated concept receives fallback depth, not origin status", () => {
   // Both root and child are in a cycle; neither has in-degree 0
   assert.ok(!is_origin(result, "root"), "root in cycle must not be origin");
   assert.ok(!is_origin(result, "child"), "child in cycle must not be origin");
-  // No origins -> all nodes depth 0
+  // The first member of the source SCC seeds BFS. True origins remain empty,
+  // so the cycle does not receive the semantic origin border in the UI.
   assert.equal(depth(result, "root"), 0);
-  assert.equal(depth(result, "child"), 0);
+  assert.equal(depth(result, "child"), 1);
+});
+
+test("self-loop remains rootless and receives a safe depth", () => {
+  const result = compute_depths([
+    { id: "t1", from: "feedback", verb: "reinforces", to: "feedback" },
+  ]);
+  assert.equal(result.origin_keys.size, 0);
+  assert.equal(depth(result, "feedback"), 0);
 });
 
 //============================================
@@ -81,18 +81,28 @@ test("origin rule: in=0 out>0 qualifies; in=0 out=0 does not", () => {
 });
 
 //============================================
-// no-origins: all nodes depth 0
+// no-origins: deterministic source SCC seeds
 //============================================
-test("no origins: all nodes assigned depth 0", () => {
+test("rootless source SCCs seed all connected components", () => {
   // A <-> B cycle: neither has in-degree 0
   const triples = [
     { id: "t1", from: "A", verb: "leads to", to: "B" },
     { id: "t2", from: "B", verb: "leads to", to: "A" },
+    { id: "t3", from: "B", verb: "reaches", to: "C" },
+    { id: "t4", from: "C", verb: "returns to", to: "D" },
+    { id: "t5", from: "D", verb: "returns to", to: "C" },
+    { id: "t6", from: "E", verb: "leads to", to: "F" },
+    { id: "t7", from: "F", verb: "leads to", to: "E" },
   ];
   const result = compute_depths(triples);
   assert.equal(result.origin_keys.size, 0);
-  assert.equal(depth(result, "A"), 0);
+  // B has the larger distinct out-degree and is therefore the stable seed.
+  assert.equal(depth(result, "A"), 1);
   assert.equal(depth(result, "B"), 0);
+  assert.equal(depth(result, "C"), 1);
+  assert.equal(depth(result, "D"), 2);
+  assert.equal(depth(result, "E"), 0);
+  assert.equal(depth(result, "F"), 1);
 });
 
 //============================================

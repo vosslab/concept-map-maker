@@ -7,8 +7,7 @@ install, only a browser pointed at the built page.
 ## Requirements
 
 - Node.js 26 LTS with `npm` (for example `brew install node`).
-- Python 3.12 for the local web server and developer hygiene tests
-  (`run_web_server.sh` uses `python3 -m http.server`).
+- Python 3.12 for the local web server and developer hygiene tests.
 - Python dev tools for the pytest suite are listed in
   [../pip_requirements-dev.txt](../pip_requirements-dev.txt) (bandit, packaging,
   pyflakes, pytest, rich).
@@ -30,7 +29,7 @@ For a clean reproducible install (GitHub Pages CI uses Node 26, `actions/setup-n
 npm ci
 ```
 
-Optional, only for browser tests:
+Install Chromium for browser tests and the local CSV render API.
 
 ```bash
 bash devel/setup_playwright.sh
@@ -51,8 +50,8 @@ Produces the production bundle in `dist/`. The build uses esbuild with the maint
 bash run_web_server.sh
 ```
 
-Serves `dist/` via Python's `http.server`. Open the URL printed in the terminal
-(usually `http://localhost:8080`).
+Serves `dist/` and opens the editor when launched interactively.
+See [local CSV export](USAGE.md#render-csv-over-http) for the HTTP workflow.
 
 ## Verify install
 

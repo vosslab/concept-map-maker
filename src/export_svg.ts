@@ -60,6 +60,27 @@ function strip_interactive_attrs(root: Element): void {
 }
 
 //============================================
+// get_export_extent
+//============================================
+// Include the drawn edges and their labels, which can extend past the node boxes.
+function get_export_extent(svg: SVGSVGElement, state: AppState): MapExtent {
+  const padding = state.layout().export_padding ?? MAP_PADDING;
+  const node_extent = effective_extent(state.node_boxes(), padding);
+  const viewport = svg.querySelector("g[data-viewport]");
+  if (!(viewport instanceof SVGGElement) || viewport.childElementCount === 0) {
+    return node_extent;
+  }
+
+  // getBBox measures in map coordinates, outside the group's pan and zoom transform.
+  const box = viewport.getBBox();
+  const min_x = Math.min(node_extent.min_x, box.x - padding);
+  const min_y = Math.min(node_extent.min_y, box.y - padding);
+  const max_x = Math.max(node_extent.min_x + node_extent.width, box.x + box.width + padding);
+  const max_y = Math.max(node_extent.min_y + node_extent.height, box.y + box.height + padding);
+  return { min_x, min_y, width: max_x - min_x, height: max_y - min_y };
+}
+
+//============================================
 // build_svg_snapshot
 //============================================
 // Capture light, neutral styling and bounds from the same committed canvas.
@@ -77,7 +98,7 @@ function build_svg_snapshot(
     state.set_hover({ source: null, tripleId: null, conceptKey: null });
     flush();
     clone = svg.cloneNode(true) as SVGSVGElement;
-    extent = effective_extent(state.node_boxes(), MAP_PADDING);
+    extent = get_export_extent(svg, state);
   } finally {
     set_exporting_light(previous_light_override);
     state.set_hover(previous_hover);
@@ -89,6 +110,13 @@ function build_svg_snapshot(
   const viewport_group = clone.querySelector("[data-viewport]");
   if (viewport_group !== null) {
     viewport_group.removeAttribute("transform");
+    if (state.layout().export_padding !== undefined) {
+      // Paint the label halos above every route so later paths do not strike through the words.
+      const first_bubble = viewport_group.querySelector("[data-concept-key]");
+      if (first_bubble !== null) {
+        first_bubble.before(...viewport_group.querySelectorAll("[data-edge-id] > text"));
+      }
+    }
   }
 
   // remove all interactive / presentation-mode attributes from every element
