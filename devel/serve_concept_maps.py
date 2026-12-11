@@ -161,11 +161,12 @@ def wait_for_preview(preview_process: subprocess.Popen[bytes], app_port: int) ->
 
 
 #============================================
-def start_preview(app_port: int) -> subprocess.Popen[bytes]:
+def start_preview(app_port: int, log_fd: int | None = None) -> subprocess.Popen[bytes]:
 	"""Launch the unchanged preview script in its own process group.
 
 	Args:
 		app_port: TCP port passed to run_web_server.sh through its PORT setting.
+		log_fd: Optional batch log for build output and preview requests.
 
 	Returns:
 		The owned preview process.
@@ -185,6 +186,8 @@ def start_preview(app_port: int) -> subprocess.Popen[bytes]:
 		cwd=repository_root,
 		env=environment,
 		stdin=subprocess.DEVNULL,
+		stdout=log_fd,
+		stderr=log_fd,
 		start_new_session=True,
 	)
 	return preview_process

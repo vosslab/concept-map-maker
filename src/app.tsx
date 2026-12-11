@@ -82,13 +82,12 @@ function apply_ratio(main_el: HTMLElement, ratio: number): void {
 // The render adapter requests this query-only mode before importing a CSV. It
 // selects the print layout while keeping localStorage untouched, so an export
 // job cannot replace a student's working map.
-function is_letter_layout_request(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
+function requested_arrangement(): Arrangement | undefined {
+  if (typeof window === "undefined") return undefined;
   const query = new URLSearchParams(window.location.search);
-  const requested = query.get("layout") === "letter";
-  return requested;
+  if (query.get("layout") !== "letter") return undefined;
+  const method = query.get("arrangement");
+  return method && Object.hasOwn(ARRANGEMENTS, method) ? (method as Arrangement) : "auto";
 }
 
 // ============================================
@@ -98,10 +97,8 @@ function is_letter_layout_request(): boolean {
 export function App(): JSX.Element {
   // Construct the single reactive state root for the entire app.
   // browser_storage() resolves window.localStorage safely for non-browser envs.
-  const letter_layout = is_letter_layout_request();
-  const requested = new URLSearchParams(window.location.search).get("arrangement");
-  const arrangement =
-    requested && Object.hasOwn(ARRANGEMENTS, requested) ? (requested as Arrangement) : "auto";
+  const arrangement = requested_arrangement();
+  const letter_layout = arrangement !== undefined;
   const storage = letter_layout ? null : browser_storage();
   const state: AppState = create_app_state(
     storage,

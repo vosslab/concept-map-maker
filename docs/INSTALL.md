@@ -35,6 +35,13 @@ Install Chromium for browser tests and the local CSV render API.
 bash devel/setup_playwright.sh
 ```
 
+For [directory exports](USAGE.md#render-a-directory-of-csvs), install pypdf in the
+Python environment that runs the command. It checks page size and selectable text.
+
+```bash
+source source_me.sh && python3 -m pip install -r pip_requirements.txt
+```
+
 ## Build
 
 ```bash

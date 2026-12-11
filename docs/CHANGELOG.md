@@ -4,6 +4,12 @@
 
 ### Additions and New Features
 
+- Add layout buttons to the map pane. Students can compare arrangements, refine their
+  own positions, reset the map and undo layout changes. Save positions and wrapped
+  labels in the project without changing the connections.
+- Add a directory export command for Letter PDFs, SVGs or both. Share the editor's
+  layout methods and SVG exporter. Move worked-example graph checks, regression tests,
+  depth reporting and PDF verification from Djot into Concept Map Maker.
 - Refine the winning Letter layout with seeded simulated annealing. Check routed arrows
   against unrelated bubbles and count crossing pairs after each proposed rearrangement.
   In the 24-map BIOL 301 comparison, 22 scores improved and the other two layouts stayed

@@ -326,12 +326,12 @@
   min-block-size: 28px;
 }
 
-.layout-actions button:disabled {
+.layout-actions button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: default;
 }
 
-.layout-actions button:last-child {
+.layout-actions button:nth-last-child(2) {
   margin-inline-start: auto;
 }
 

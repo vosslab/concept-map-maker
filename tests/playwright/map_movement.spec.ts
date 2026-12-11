@@ -72,3 +72,48 @@ test("concept movement supports keyboard and clicks and survives reload", async 
   await page.reload();
   expect(await map_position(rivers)).toEqual(after_down);
 });
+
+test("arrange and refine preserve connections, undo manual starting positions and reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .locator(".empty-state-panel")
+    .getByRole("button", { name: /^Honeybees/ })
+    .click();
+  const tools = page.getByRole("group", { name: "Map layout" });
+  const undo = tools.getByRole("button", { name: "Undo layout" });
+  const labels = page.locator("g.concept-node text");
+  const positions = (): Promise<string[]> =>
+    labels.evaluateAll((nodes) =>
+      nodes.map((node) => [node.getAttribute("x"), node.getAttribute("y")].join(",")),
+    );
+  const picker = page.getByRole("combobox", { name: "Move concept" });
+  await picker.selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Move left" }).click();
+  const initial = await positions();
+  const saved = (): Promise<string | null> =>
+    page.evaluate((key) => localStorage.getItem(key), AUTOSAVE_KEY);
+  await expect.poll(saved).not.toBeNull();
+  const before = parse_document((await saved())!);
+  await tools.getByRole("button", { name: "Center out" }).click();
+  await expect(undo).toBeEnabled();
+  await expect.poll(positions).not.toEqual(initial);
+  await undo.click();
+  await expect.poll(positions).toEqual(initial);
+  await expect(undo).toBeDisabled();
+  await tools.getByRole("button", { name: "Refine" }).click();
+  await expect(undo).toBeEnabled();
+  await expect.poll(async () => parse_document((await saved())!).wrapped).toBe(true);
+  const after = parse_document((await saved())!);
+  expect(after.triples).toEqual(before.triples);
+  const refined = await positions();
+  await page.reload();
+  await expect.poll(positions).toEqual(refined);
+  await expect(undo).toBeDisabled();
+  await tools.getByRole("button", { name: "Reset layout" }).click();
+  await expect(labels.locator("tspan")).toHaveCount(0);
+  await undo.click();
+  await expect.poll(positions).toEqual(refined);
+  await expect(labels.locator("tspan").first()).toBeVisible();
+});

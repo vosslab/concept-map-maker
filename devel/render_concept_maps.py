@@ -42,9 +42,14 @@ def render_batch(files: list[pathlib.Path], stage: pathlib.Path, args: argparse.
 	command = ['node', '--import', 'tsx', 'devel/render_batch.mjs',
 		f'http://127.0.0.1:{port}/?arrangement={args.layout}', str(stage), args.format, mode]
 	jobs = [{'path': str(path), 'stem': path.stem} for path in files]
-	preview = serve_concept_maps.start_preview(port)
+	log = stage / 'preview.log'
+	with log.open('w') as stream:
+		preview = serve_concept_maps.start_preview(port, stream.fileno())
 	try:
-		serve_concept_maps.wait_for_preview(preview, port)
+		try:
+			serve_concept_maps.wait_for_preview(preview, port)
+		except RuntimeError as error:
+			raise RuntimeError(f'{error}\n{log.read_text()[-2000:]}') from error
 		result = subprocess.run(command, cwd=root, input=json.dumps(jobs), text=True,
 			stdout=subprocess.PIPE, check=False)
 		if result.returncode:

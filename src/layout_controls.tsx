@@ -1,5 +1,5 @@
 // Layout experiments change positions only. The graph and theme stay editable.
-import { createSignal, For, onSettled } from "solid-js";
+import { createSignal, flush, For, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { AppState } from "./app_state";
 import { ARRANGEMENTS, letter_candidates, refine_positions } from "./letter_layout";
@@ -19,6 +19,7 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
   const state = props.state;
   const [busy, set_busy] = createSignal(false);
   const [message, set_message] = createSignal("");
+  const [measured_shape, set_measured_shape] = createSignal(state.doc.theme.shape);
   const [hint, set_hint] = createSignal("");
   type Snapshot = { positions: CmapDocument["overrides"]; wrapped: boolean };
   const [history, set_history] = createSignal<Snapshot[]>([]);
@@ -31,9 +32,18 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
   const current = (): boolean =>
     last().graph === state.concepts() && last().positions === state.doc.overrides;
   const remember = (text: string): void => {
+    // Solid batches store updates. Capture the newly applied positions.
+    flush();
     set_last({ graph: state.concepts(), positions: state.doc.overrides });
+    set_measured_shape(state.doc.theme.shape);
     set_message(text);
   };
+
+  function apply(positions: CmapDocument["overrides"], wrapped: boolean): void {
+    const before = { positions: state.doc.overrides, wrapped: Boolean(state.doc.wrapped) };
+    set_history([...(current() ? history() : []), before]);
+    state.set_arrangement(positions, wrapped);
+  }
 
   function undo(): void {
     const prior = history().at(-1);
@@ -71,12 +81,11 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
             ([key, node]) => positions[key]?.x === node.x && positions[key]?.y === node.y,
           );
         if (!unchanged) {
-          set_history([...(current() ? history() : []), { positions, wrapped: Boolean(wrapped) }]);
-          state.set_arrangement(Object.fromEntries(nodes), true);
+          apply(Object.fromEntries(nodes), true);
         }
         const name = result.method === "current" ? "Refined" : ARRANGEMENTS[result.method];
         const count = result.crossings;
-        const summary = count === 1 ? "1 crossing pair" : `${count} crossing pairs`;
+        const summary = count === 1 ? "1 pair of arrows crosses" : `${count} crossing pairs`;
         remember(
           `${unchanged ? "No change" : name} / ${summary} / ${result.verb_pt.toFixed(1)} pt linking words on Letter`,
         );
@@ -97,7 +106,7 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
             <button
               type="button"
               class="toolbar-btn"
-              disabled={busy()}
+              aria-disabled={busy() ? "true" : "false"}
               onFocus={() => set_hint(HINT[action])}
               onBlur={() => set_hint("")}
               onPointerEnter={() => set_hint(HINT[action])}
@@ -114,6 +123,18 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
         <button
           type="button"
           class="toolbar-btn"
+          disabled={busy() || (!state.doc.wrapped && Object.keys(state.doc.overrides).length === 0)}
+          aria-label="Reset layout"
+          onClick={() => {
+            apply({}, false);
+            remember("Restored the default layout.");
+          }}
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          class="toolbar-btn"
           aria-label="Undo layout"
           disabled={busy() || !current() || !history().length}
           onClick={undo}
@@ -125,7 +146,7 @@ export function LayoutControls(props: { state: AppState }): JSX.Element {
         {busy()
           ? "Checking spacing and arrows..."
           : hint() ||
-            (current() && message()) ||
+            (current() && measured_shape() === state.doc.theme.shape && message()) ||
             "Try a layout, or refine the bubbles where they are."}
       </div>
     </div>

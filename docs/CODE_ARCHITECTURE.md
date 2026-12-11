@@ -129,6 +129,20 @@ color values for edges, arrowheads, and node borders/labels.
 
 ### Local CSV rendering
 
+[src/layout_controls.tsx](../src/layout_controls.tsx) and the Letter renderer use the
+same selection and refinement functions in [src/letter_layout.ts](../src/letter_layout.ts).
+The editor stores the chosen centers as position overrides. The optional `wrapped`
+project field preserves label measurement and arrow routing on reload. Undo history
+stays in the editor session.
+
+[devel/render_concept_maps.py](../devel/render_concept_maps.py) owns the preview,
+staging, PDF checks and depth report for a directory of CSVs.
+[devel/render_batch.mjs](../devel/render_batch.mjs) shares one Chromium process across
+isolated editor contexts. Each PDF uses the SVG from the same render. Optional
+[worked-example checks](../src/worked_example.ts) use the editor's concept identities
+and depth traversal. The batch invokes the renderer directly, so it needs only the
+preview port.
+
 [devel/serve_concept_maps.py](../devel/serve_concept_maps.py) accepts CSV on the loopback
 interface. It can start the regular preview or use a running one. For each request,
 [devel/render_concept_map.mjs](../devel/render_concept_map.mjs) drives the editor in

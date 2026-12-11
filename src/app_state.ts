@@ -8,8 +8,8 @@
 //   - One createStore<CmapDocument> is the autosave unit and the single source
 //     of document truth.
 //   - Hover and cell highlighting are transient and never trigger layout or autosave.
-//   - The derivation chain (concepts -> depths -> validation) and the layout
-//     memo depend only on triples. A separate memo applies drag overrides to
+//   - Concepts, depths and validation depend only on triples. Layout also
+//     accounts for text wrapping. A separate memo applies drag overrides to
 //     the positions shared by the canvas and export.
 //   - Autosave is a 500ms-debounced write of the serialized document to a single
 //     localStorage slot, with a flush action for page visibility changes.

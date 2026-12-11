@@ -18,6 +18,54 @@ The strip shows all six depth colors from the origin to the deepest concepts.
 Saving a project preserves your choice. Switching the editor between light and dark
 keeps the bubble colors the same.
 
+### Try a layout
+
+Once two concepts are connected, use **Layout** above the drawing. Drag a bubble
+where you think it belongs and try **Refine**. Can you follow the arrows more easily?
+Use **Undo** to compare with your starting point.
+
+| Button | What it does |
+| --- | --- |
+| Best fit | Compares the three arrangements below and refines the winner. |
+| Layered | Lines up concepts in rows or columns. |
+| Center out | Groups branches around a central concept. |
+| Spring | Pulls connected bubbles together and spreads out crowded ones. |
+| Refine | Starts from the current positions and tries small moves and nearby swaps. |
+| Reset | Clears manual positions and restores the default editor layout. |
+| Undo | Steps back one layout change, including a reset. |
+
+The readout counts crossing arrow pairs that have no shared endpoint and estimates
+the size of the connecting words on Letter paper. A low crossing count helps, but
+you still need to read each connection as a sentence.
+
+Save the project as JSON to keep the positions and wrapped labels. CSV stores the
+connections only. Moving a bubble by hand, editing the connections or reopening the
+project starts a new layout history.
+
+### Render a directory of CSVs
+
+After [installing the local renderer](INSTALL.md#install-steps), run this command
+from the repository root. Replace `maps` with the directory containing your CSVs.
+
+```bash
+source source_me.sh && python3 devel/render_concept_maps.py maps -o output/maps --format both
+```
+
+The default format is `pdf`. Choose `svg` or `both` to save the SVG used for printing.
+Files go in the `pdf/` and `svg/` subdirectories. The command starts one preview,
+opens a clean editor for each CSV and closes the preview when done. It checks the
+batch before replacing previous exports. Use `--layout layered`, `--layout center-out`
+or `--layout spring` to refine a particular arrangement. The default `auto` uses Best fit.
+
+Add `--worked-examples` for the stricter assignment checks. Each CSV needs the exported
+three-column header, complete rows, at least 30 concepts and one starting concept from
+which every other bubble is reachable. Self-loops, repeated arrows and reciprocal pairs
+stop the batch. Three-arrow loops produce a warning. These restrictions apply only
+when you request them.
+
+This option also writes `depth_report.csv`. Each bubble counts at its shortest distance
+from the origin. The last columns flag long chains of single bubbles and three-arrow loops.
+
 ### Render CSV over HTTP
 
 Start the render API and the standard local preview from the Concept Map Maker repository.
