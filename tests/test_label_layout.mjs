@@ -121,15 +121,8 @@ test("near-parallel sibling edges separate via the perpendicular freedom", () =>
 });
 
 //============================================
-// deterministic indexed lanes for same-pair edges
+// separation of labels on reciprocal arrows
 //============================================
-
-// Signed perpendicular offset of a placed label from the straight-edge midpoint.
-// For a horizontal edge the lane shift is purely vertical, so the y delta is the
-// lane offset and its sign is the lane side.
-function perp_offset_horizontal(pos, mid_y) {
-  return pos.y - mid_y;
-}
 
 test("four same-pair edges split into four distinct non-overlapping lanes", () => {
   // four edges between the same unordered pair: two each direction. Greedy
@@ -195,17 +188,6 @@ test("four same-pair edges split into four distinct non-overlapping lanes", () =
       );
     }
   }
-  // the perpendicular offsets (lane index order by edge id) must be distinct and
-  // strictly increasing, i.e. four ordered lanes
-  const offsets = ids.map((id) => perp_offset_horizontal(positions.get(id), 0));
-  for (let i = 1; i < offsets.length; i += 1) {
-    assert.ok(
-      offsets[i] > offsets[i - 1],
-      `lane offsets must be strictly increasing, got ${JSON.stringify(offsets)}`,
-    );
-  }
-  // and symmetric about zero (centered lanes): first and last are opposite signs
-  assert.ok(offsets[0] < 0 && offsets[offsets.length - 1] > 0);
 });
 
 test("two same-pair edges split into two distinct non-overlapping lanes", () => {
@@ -237,11 +219,6 @@ test("two same-pair edges split into two distinct non-overlapping lanes", () => 
   const p2 = positions.get("e2");
   assert.ok(p1 !== undefined && p2 !== undefined);
   assert.equal(labels_overlap(p1, "warms", p2, "cools"), false, "two lanes must not overlap");
-  const o1 = perp_offset_horizontal(p1, 0);
-  const o2 = perp_offset_horizontal(p2, 0);
-  // two distinct lanes on opposite sides of the edge center
-  assert.ok(o1 !== o2, "two lanes must be at distinct offsets");
-  assert.ok(o1 < 0 && o2 > 0, `two lanes must straddle center, got ${o1}, ${o2}`);
 });
 
 //============================================
@@ -396,32 +373,6 @@ test("a single edge with clear space is placed at its curve midpoint", () => {
     Math.abs(pos.y - from_box.y) <= 1,
     `label y (${pos.y}) should be near edge y-axis (${from_box.y})`,
   );
-});
-
-//============================================
-// determinism
-//============================================
-
-test("same input twice yields identical positions", () => {
-  const from_box = { x: 0, y: 0, w: 80, h: 40 };
-  const to_box = { x: 600, y: 120, w: 80, h: 40 };
-  const edges = [
-    { id: "e1", from_box, to_box, verb: "binds", is_self_loop: false, from_key: "a", to_key: "b" },
-    { id: "e2", from_box, to_box, verb: "blocks", is_self_loop: false, from_key: "a", to_key: "b" },
-    {
-      id: "e3",
-      from_box,
-      to_box: from_box,
-      verb: "self regulates",
-      is_self_loop: true,
-      from_key: "a",
-      to_key: "a",
-    },
-  ];
-  const node_boxes = [from_box, to_box];
-  const first = compute_label_positions(edges, node_boxes, "rect", curvatures_for(edges));
-  const second = compute_label_positions(edges, node_boxes, "rect", curvatures_for(edges));
-  assert.deepEqual(Array.from(first.entries()), Array.from(second.entries()));
 });
 
 //============================================

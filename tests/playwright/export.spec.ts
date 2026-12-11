@@ -141,7 +141,6 @@ test("Export PNG button downloads non-empty PNG", async ({ page }) => {
 
   // Enter one triple to populate the map.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
   await enter_triple(page, 1, "Light", "energizes", "Plants");
 
   const nodes = page.locator("g.concept-node");

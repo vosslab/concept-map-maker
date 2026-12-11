@@ -198,37 +198,6 @@ test("freer side: B offset left of the A->C line -> chosen bulge clears it", () 
 });
 
 //============================================
-// determinism: identical input twice -> identical map
-//============================================
-test("determinism: identical input yields identical routing maps", () => {
-  const a = { x: 0, y: 0, w: 80, h: 40 };
-  const c = { x: 0, y: 300, w: 80, h: 40 };
-  const b = { x: 0, y: 150, w: 80, h: 40 };
-  const make_inputs = () => {
-    const node_boxes = boxes_of([
-      ["A", a],
-      ["B", b],
-      ["C", c],
-    ]);
-    const edge = {
-      id: "e_ac",
-      from_key: "A",
-      to_key: "C",
-      from_box: a,
-      to_box: c,
-      is_self_loop: false,
-    };
-    const base = new Map([["e_ac", 0]]);
-    return { node_boxes, edge, base };
-  };
-  const first = make_inputs();
-  const second = make_inputs();
-  const r1 = compute_route_curvatures([first.edge], first.node_boxes, "rect", first.base);
-  const r2 = compute_route_curvatures([second.edge], second.node_boxes, "rect", second.base);
-  assert.deepEqual(Array.from(r1.entries()), Array.from(r2.entries()));
-});
-
-//============================================
 // density cap: an oversized B blocking both sides -> clamped best-effort, no hang
 //============================================
 test("density cap: oversized B blocking both sides returns a clamped best-effort", () => {

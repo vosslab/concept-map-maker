@@ -15,6 +15,8 @@ import { Graph, alg } from "@dagrejs/graphlib";
 //============================================
 // Return type for compute_depths.
 export interface DepthResult {
+  // Keys assigned the fallback depth after traversal, for reachability checks.
+  unreachable: ConceptKey[];
   // BFS depth from the nearest origin or cycle fallback seed.
   depth_by_key: Map<ConceptKey, number>;
   // Set of origin concept keys (in-degree 0, out-degree > 0).
@@ -172,12 +174,14 @@ export function compute_depths(triples: Triple[]): DepthResult {
   }
 
   // Assign fallback depth to nodes unreachable from the selected BFS seeds.
+  const unreachable: ConceptKey[] = [];
   const fallback_depth = max_reached_depth + 1;
   for (const key of all_keys) {
     if (!depth_by_key.has(key)) {
+      unreachable.push(key);
       depth_by_key.set(key, fallback_depth);
     }
   }
 
-  return { depth_by_key, origin_keys };
+  return { depth_by_key, origin_keys, unreachable };
 }

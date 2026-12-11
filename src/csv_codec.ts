@@ -219,6 +219,8 @@ export function parse_table_text(text: string): string[][] {
 // serialize_triples_csv
 //============================================
 
+const CSV_HEADER = ["this concept", "verb phrase", "points to this concept"];
+
 // RFC4180 quote a single field value if it contains comma, double quote, CR, or LF.
 function quote_field(value: string): string {
   // fields requiring quoting: contain comma, double-quote, CR, or LF
@@ -246,9 +248,7 @@ function quote_field(value: string): string {
  */
 export function serialize_triples_csv(triples: Triple[]): string {
   const CRLF = "\r\n";
-  // header column names match the fuzzy token sets in parse_triples_csv
-  const header = "this concept,verb phrase,points to this concept";
-  const lines: string[] = [header];
+  const lines: string[] = [CSV_HEADER.join(",")];
   for (const t of triples) {
     const row = quote_field(t.from) + "," + quote_field(t.verb) + "," + quote_field(t.to);
     lines.push(row);
@@ -290,15 +290,31 @@ function find_col(header_row: string[], tokens: Set<string>): number {
  *
  * Args:
  *   text: RFC4180 CSV string (may include BOM, CRLF)
+ *   strict_columns: require the exported header and complete three-column rows
  *
  * Returns:
  *   Object with a `rows` array of { from, verb, to } objects.  Blank rows
  *   (all three fields empty after trimming) are excluded.
  */
-export function parse_triples_csv(text: string): {
+export function parse_triples_csv(
+  text: string,
+  strict_columns = false,
+): {
   rows: { from: string; verb: string; to: string }[];
 } {
   const raw = parse_delimited(text, ",", true);
+  if (strict_columns) {
+    const header = raw[0];
+    if (header?.length !== CSV_HEADER.length || CSV_HEADER.some((name, i) => header[i] !== name)) {
+      throw new Error("Expected CSV header " + CSV_HEADER.join(","));
+    }
+    for (const [index, row] of raw.entries()) {
+      if (row.length === 1 && row[0] === "") continue;
+      if (row.length !== 3 || row.some((cell) => !cell.trim())) {
+        throw new Error(`Row ${index + 1} needs two concepts and a verb.`);
+      }
+    }
+  }
   if (raw.length === 0) {
     return { rows: [] };
   }

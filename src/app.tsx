@@ -7,7 +7,9 @@ import type { JSX } from "@solidjs/web";
 import { create_app_state, browser_storage } from "./app_state";
 import type { AppState, StorageLike } from "./app_state";
 import type { LayoutResult } from "./layout_graph";
-import { compute_letter_layout } from "./letter_layout";
+import { ARRANGEMENTS, compute_letter_layout } from "./letter_layout";
+import type { Arrangement } from "./letter_layout";
+import { LayoutControls } from "./layout_controls";
 import { TriplesTable } from "./triples_table";
 import { MapCanvas } from "./map_canvas";
 import { MapMoveControls } from "./map_move_controls";
@@ -97,11 +99,14 @@ export function App(): JSX.Element {
   // Construct the single reactive state root for the entire app.
   // browser_storage() resolves window.localStorage safely for non-browser envs.
   const letter_layout = is_letter_layout_request();
+  const requested = new URLSearchParams(window.location.search).get("arrangement");
+  const arrangement =
+    requested && Object.hasOwn(ARRANGEMENTS, requested) ? (requested as Arrangement) : "auto";
   const storage = letter_layout ? null : browser_storage();
   const state: AppState = create_app_state(
     storage,
     letter_layout
-      ? (triples, theme): LayoutResult => compute_letter_layout(triples, theme.shape)
+      ? (triples, theme): LayoutResult => compute_letter_layout(triples, theme.shape, arrangement)
       : undefined,
   );
 
@@ -311,11 +316,14 @@ export function App(): JSX.Element {
             {/* Theme picker in the map pane corner; restyles every bubble. */}
             <ThemePicker state={state} />
           </div>
+          <Show when={!letter_layout && state.concepts().length > 1}>
+            <LayoutControls state={state} />
+          </Show>
           <MapMoveControls state={state} />
           {/* Inject the themed, draggable ConceptNode into the canvas node slot. */}
           <MapCanvas
             state={state}
-            letter_layout={letter_layout}
+            letter_layout={letter_layout || state.doc.wrapped === true}
             node_slot={(key, box) => <ConceptNode conceptKey={key} box={box} state={state} />}
             svg_ref={(el) => set_svg_el(el)}
           />

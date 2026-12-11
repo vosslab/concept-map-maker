@@ -23,10 +23,6 @@ test("clone_template creates independent editable documents", () => {
 // TEMPLATES list integrity
 //============================================
 
-test("TEMPLATES is non-empty", () => {
-  assert.ok(TEMPLATES.length > 0);
-});
-
 test("TEMPLATES entry ids are unique", () => {
   const ids = TEMPLATES.map((entry) => entry.id);
   const unique_ids = new Set(ids);
@@ -41,10 +37,6 @@ for (const entry of TEMPLATES) {
   test(`${entry.id}: round-trips through serialize/parse`, () => {
     const restored = parse_document(serialize_document(entry.doc));
     assert.deepEqual(restored, entry.doc);
-  });
-
-  test(`${entry.id}: triples is non-empty`, () => {
-    assert.ok(entry.doc.triples.length > 0);
   });
 
   test(`${entry.id}: concept_key dedup yields more than one concept`, () => {

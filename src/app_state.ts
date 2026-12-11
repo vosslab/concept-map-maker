@@ -34,6 +34,7 @@ import type { NodeBox } from "./edge_geometry";
 import { compute_depths } from "./graph_depth";
 import type { DepthResult } from "./graph_depth";
 import { validate_document } from "./validate_document";
+import { wrap_layout } from "./letter_layout";
 import { compute_layout } from "./layout_graph";
 import type { LayoutResult, LayoutNode } from "./layout_graph";
 import { concept_key } from "./types";
@@ -142,6 +143,7 @@ export interface AppState {
   remove_triple: (id: string) => void;
   set_title: (title: string) => void;
   set_theme: (patch: Partial<Theme>) => void;
+  set_arrangement: (positions: CmapDocument["overrides"], wrapped: boolean) => void;
   set_override: (key: ConceptKey, position: Position) => void;
   replace_document: (next: CmapDocument) => void;
   bulk_insert_triples: (rows: TripleFields[]) => string[];
@@ -446,7 +448,10 @@ function build_state(
 
   // Only the print layout reads shape for clipping arrow endpoints. Drag
   // overrides remain independent from both placement strategies.
-  const layout = createMemo<LayoutResult>(() => compute_layout_fn(doc.triples, doc.theme));
+  const layout = createMemo<LayoutResult>(() => {
+    const base = compute_layout_fn(doc.triples, doc.theme);
+    return doc.wrapped ? wrap_layout(base, doc.triples) : base;
+  });
 
   //--------------------------------------------
   // render-position resolution
@@ -606,6 +611,16 @@ function build_state(
     });
   };
 
+  const set_arrangement = (positions: CmapDocument["overrides"], wrapped: boolean): void => {
+    const overrides = empty_overrides();
+    for (const [key, { x, y }] of Object.entries(positions))
+      overrides[key] = Object.freeze({ x, y });
+    set_doc((draft) => {
+      draft.overrides = freeze_overrides(overrides);
+      draft.wrapped = wrapped;
+    });
+  };
+
   const set_override = (key: ConceptKey, position: Position): void => {
     set_doc((draft) => {
       const previous = draft.overrides[key];
@@ -704,6 +719,7 @@ function build_state(
     set_title,
     set_theme,
     set_override,
+    set_arrangement,
     replace_document,
     bulk_insert_triples,
     chain_triple,

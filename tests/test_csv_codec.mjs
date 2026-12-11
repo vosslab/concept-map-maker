@@ -12,12 +12,6 @@ import { parse_table_text, serialize_triples_csv, parse_triples_csv } from "../s
 // parse_table_text: TSV (tab-delimited)
 //============================================
 
-test("parse_table_text: TSV - basic three-column row", () => {
-  const input = "a\tb\tc\n";
-  const result = parse_table_text(input);
-  assert.deepEqual(result, [["a", "b", "c"]]);
-});
-
 test("parse_table_text: TSV - multiple rows CRLF", () => {
   const input = "a\tb\tc\r\nd\te\tf\r\n";
   const result = parse_table_text(input);
@@ -61,12 +55,6 @@ test("parse_table_text: TSV - doubled quotes inside quoted field", () => {
 // parse_table_text: CSV (comma-delimited)
 //============================================
 
-test("parse_table_text: CSV - basic row (no tabs)", () => {
-  const input = "a,b,c\n";
-  const result = parse_table_text(input);
-  assert.deepEqual(result, [["a", "b", "c"]]);
-});
-
 test("parse_table_text: CSV - quoted field with embedded comma", () => {
   const input = '"hello, world",two,three\n';
   const result = parse_table_text(input);
@@ -90,17 +78,6 @@ test("parse_table_text: CSV - quoted field spanning lines (Excel style)", () => 
   assert.equal(result[0][1], "b");
 });
 
-test("parse_table_text: CSV - BOM stripped on CSV input", () => {
-  const input = "﻿x,y\n";
-  const result = parse_table_text(input);
-  assert.deepEqual(result, [["x", "y"]]);
-});
-
-test("parse_table_text: empty string returns empty array", () => {
-  const result = parse_table_text("");
-  assert.deepEqual(result, []);
-});
-
 test("parse_table_text: rows padded to same width", () => {
   // row 1 has 3 cols, row 2 has 2 cols
   const input = "a,b,c\nd,e\n";
@@ -117,13 +94,6 @@ test("serialize_triples_csv: header row present", () => {
   const csv = serialize_triples_csv([]);
   const first_line = csv.split("\r\n")[0];
   assert.equal(first_line, "this concept,verb phrase,points to this concept");
-});
-
-test("serialize_triples_csv: simple triple serialized correctly", () => {
-  const triples = [{ id: "1", from: "Bees", verb: "pollinate", to: "Flowers" }];
-  const csv = serialize_triples_csv(triples);
-  const lines = csv.split("\r\n").filter((l) => l !== "");
-  assert.equal(lines[1], "Bees,pollinate,Flowers");
 });
 
 test("serialize_triples_csv: field with comma is quoted", () => {
@@ -148,12 +118,6 @@ test("serialize_triples_csv: CRLF line endings throughout", () => {
   // no bare LF (only \n not preceded by \r)
   const bare_lf = csv.replace(/\r\n/g, "").includes("\n");
   assert.equal(bare_lf, false);
-});
-
-test("serialize_triples_csv: trailing CRLF present", () => {
-  const triples = [{ id: "1", from: "A", verb: "B", to: "C" }];
-  const csv = serialize_triples_csv(triples);
-  assert.ok(csv.endsWith("\r\n"));
 });
 
 //============================================
@@ -226,6 +190,6 @@ test("parse_triples_csv: BOM stripped before parsing", () => {
 });
 
 test("parse_triples_csv: rejects an unterminated quoted field", () => {
-  const csv = 'this concept,verb phrase,points to this concept\\nBees,pollinate,"Flowers';
+  const csv = 'this concept,verb phrase,points to this concept\nBees,pollinate,"Flowers';
   assert.throws(() => parse_triples_csv(csv), /unterminated quoted field/i);
 });

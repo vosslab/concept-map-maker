@@ -207,6 +207,9 @@ export function parse_document(json_text: string): CmapDocument {
   const triples = validate_triples(obj.triples);
   const overrides = validate_overrides(obj.overrides);
   const theme = validate_theme(obj.theme);
+  if (obj.wrapped !== undefined && typeof obj.wrapped !== "boolean") {
+    throw new Error("Invalid document: wrapped must be a boolean.");
+  }
 
   // step 6: prune overrides on load so a hand-edited or stale file is clean
   const pruned_overrides = prune_overrides(overrides, triples);
@@ -217,6 +220,7 @@ export function parse_document(json_text: string): CmapDocument {
     title,
     triples,
     overrides: pruned_overrides,
+    ...(obj.wrapped ? { wrapped: true } : {}),
     theme,
   };
   return document;
@@ -236,6 +240,7 @@ export function serialize_document(doc: CmapDocument): string {
     title: doc.title,
     triples: doc.triples,
     overrides: pruned_overrides,
+    ...(doc.wrapped ? { wrapped: true } : {}),
     theme: doc.theme,
   };
   // two-space indent keeps saved files human-readable and diff-friendly

@@ -48,7 +48,6 @@ test("clicking a committed cell lights related cells in three colors; blur clear
 
   // Add the first row, then enter the two chained triples.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
 
   // Triple 1: honeybees -> have -> castes
   await enter_triple(page, 1, "honeybees", "have", "castes");

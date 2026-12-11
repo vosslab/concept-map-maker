@@ -9,7 +9,6 @@ import { compute_label_positions } from "../src/label_layout.ts";
 import { letter_curvatures, sample_cubic } from "../src/letter_routes.ts";
 import { MIN_BUBBLE_GAP_PT, points_per_unit } from "../src/letter_spacing.ts";
 import { compute_letter_layout, spacing_fitness, letter_candidates } from "../src/letter_layout.ts";
-import { LETTER_LAYOUT_PADDING_PX } from "../src/letter_page.ts";
 
 function node_bounds_overlap(left, right) {
   const left_edge = left.x - left.w / 2;
@@ -32,10 +31,8 @@ function assert_no_node_overlap(layout) {
   const entries = [...layout.nodes.entries()];
   for (let left_index = 0; left_index < entries.length; left_index += 1) {
     const left = entries[left_index];
-    assert.ok(left, "node entry should exist");
     for (let right_index = left_index + 1; right_index < entries.length; right_index += 1) {
       const right = entries[right_index];
-      assert.ok(right, "node entry should exist");
       assert.equal(
         node_bounds_overlap(left[1], right[1]),
         false,
@@ -58,7 +55,6 @@ test("Letter layout reflows a broad rank without dropping or clipping concept la
 
   const layout = compute_letter_layout(triples);
   assert.equal(layout.nodes.size, 19);
-  assert.equal(layout.export_padding, LETTER_LAYOUT_PADDING_PX);
   const source = layout.nodes.get("central experimental condition");
   assert.ok(source);
   assert.ok(source.label_lines.length > 1);

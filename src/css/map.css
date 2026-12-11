@@ -303,3 +303,40 @@
   outline: 2px solid var(--color-muted);
   outline-offset: 1px;
 }
+
+/* Keep layout actions beside the drawing and out of printed output. */
+.layout-tools {
+  margin-block-start: var(--gap);
+  padding: 6px 8px;
+  background: var(--color-bg);
+  border-radius: var(--control-radius);
+  font-size: 0.8rem;
+  color: var(--color-text);
+}
+
+.layout-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block-end: 4px;
+}
+
+.layout-actions button {
+  min-block-size: 28px;
+}
+
+.layout-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.layout-actions button:last-child {
+  margin-inline-start: auto;
+}
+
+@media print {
+  .layout-tools {
+    display: none;
+  }
+}

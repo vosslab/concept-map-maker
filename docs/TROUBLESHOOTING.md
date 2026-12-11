@@ -19,6 +19,13 @@ reported source issues, then recheck with `bash check_codebase.sh`.
 Run `bash devel/setup_playwright.sh` (or `npm run setup:playwright`) to install the
 Playwright browser binaries. See [docs/INSTALL.md](INSTALL.md).
 
+### Playwright loses the preview connection
+
+If Chromium reports `ERR_CONNECTION_RESET` on localhost or several tests time out before
+the first editor control appears, rerun `bash run_playwright_tests.sh --build --workers=1`.
+This reduces simultaneous requests to the local preview. If the same test still fails,
+inspect its error context under `test-results/` and check the browser console.
+
 ### `dist/` is missing after build
 
 Run `bash build_github_pages.sh` (or `npm run build`) to produce `dist/`. Verify

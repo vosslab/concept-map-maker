@@ -29,15 +29,6 @@ function triple(from, verb, to, id = null) {
   return { id: id ?? `t${_id_counter}`, from, verb, to };
 }
 
-/** Build 30+ distinct triples that form a linear chain of concepts. */
-function make_30_concept_triples() {
-  const triples = [];
-  for (let i = 0; i < 31; i++) {
-    triples.push(triple(`concept ${i}`, "relates to", `concept ${i + 1}`));
-  }
-  return triples;
-}
-
 /** Find the first ValidationItem with a given rule name from the result list. */
 function find_rule(items, rule) {
   return items.find((it) => it.rule === rule);
@@ -47,34 +38,14 @@ function find_rule(items, rule) {
 // min_30_concepts rule
 //============================================
 
-test("min_30_concepts: fail when fewer than 30 unique concepts", () => {
-  const doc = make_doc({
-    triples: [triple("A", "links", "B"), triple("B", "links", "C")],
-  });
-  const items = validate_document(doc);
-  const item = find_rule(items, "min_30_concepts");
-  assert.equal(item.level, "fail");
-});
+test("the 30-concept minimum counts normalized concepts once", () => {
+  const triples = Array.from({ length: 28 }, (_, i) => triple("Root", "includes", `Topic ${i}`));
+  triples.push(triple("root", "also includes", " TOPIC  0 "));
+  const doc = make_doc({ triples });
+  assert.equal(find_rule(validate_document(doc), "min_30_concepts").level, "fail");
 
-test("min_30_concepts: pass when 30 or more unique concepts present", () => {
-  const doc = make_doc({ triples: make_30_concept_triples() });
-  const items = validate_document(doc);
-  const item = find_rule(items, "min_30_concepts");
-  assert.equal(item.level, "pass");
-});
-
-test("min_30_concepts: normalized duplicates count once", () => {
-  // "Cell" and "cell" and "CELL" are all the same concept key
-  const triples_with_dups = make_30_concept_triples();
-  triples_with_dups.push(triple("Cell", "is a", "unit"));
-  triples_with_dups.push(triple("cell", "is a", "unit"));
-  triples_with_dups.push(triple("CELL", "is a", "unit"));
-  // There are still 32 concepts from the chain + "Cell" + "unit" = 34 unique
-  // (unit was not in the chain; Cell/cell/CELL all normalize to "cell")
-  const doc = make_doc({ triples: triples_with_dups });
-  const items = validate_document(doc);
-  const item = find_rule(items, "min_30_concepts");
-  assert.equal(item.level, "pass");
+  triples.push(triple("Root", "includes", "Topic 28"));
+  assert.equal(find_rule(validate_document(doc), "min_30_concepts").level, "pass");
 });
 
 //============================================
@@ -199,6 +170,25 @@ test("duplicate_triple: no warn when all triples are unique", () => {
   assert.equal(item, undefined);
 });
 
+test("different verbs on the same ordered pair give a warning without changing the map", () => {
+  const doc = make_doc({
+    triples: [
+      triple("Red cells", "have", "Volume", "first"),
+      triple("red  cells", "change", "volume ", "second"),
+      triple("Volume", "describes", "Red cells", "reverse"),
+      triple("red cells", "CHANGE", "Volume", "duplicate"),
+    ],
+  });
+  const original = structuredClone(doc);
+  const items = validate_document(doc);
+  const warnings = items.filter((item) => item.rule === "parallel_arrows");
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].level, "warn");
+  assert.deepEqual(warnings[0].tripleIds.sort(), ["first", "second"]);
+  assert.deepEqual(find_rule(items, "duplicate_triple").tripleIds, ["duplicate"]);
+  assert.deepEqual(doc, original);
+});
+
 test("duplicate_triple: warn when same from/verb/to triple appears twice", () => {
   const doc = make_doc({
     triples: [triple("A", "links", "B"), triple("A", "links", "B")],
@@ -206,6 +196,7 @@ test("duplicate_triple: warn when same from/verb/to triple appears twice", () =>
   const items = validate_document(doc);
   const item = find_rule(items, "duplicate_triple");
   assert.equal(item.level, "warn");
+  assert.equal(find_rule(items, "parallel_arrows"), undefined);
 });
 
 test("duplicate_triple: normalization applied — casing difference still counts as duplicate", () => {

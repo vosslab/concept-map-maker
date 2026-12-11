@@ -8,14 +8,13 @@ concept-map-maker/
 +- pipeline/               # esbuild build scripts
 +- tests/                  # node unit tests, Playwright specs, Python hygiene tests
 +- tools/                  # standalone helper scripts (html_to_pdf.mjs)
-+- devel/                  # developer maintenance scripts (changelog, setup, version)
++- devel/                  # local render API, walkthrough and maintenance scripts
 +- vendor/                 # vendored third-party assets (Font Awesome)
 +- docs/                   # project documentation
 +- build_github_pages.sh   # canonical production build into dist/
 +- run_web_server.sh       # build then serve dist/ locally
 +- run_playwright_tests.sh # build (if needed) and run Playwright suite
 +- check_codebase.sh       # typecheck + lint + format + node test gate
-+- devel/                    # includes run_walkthrough_demo.sh walkthrough entry point
 +- source_me.sh            # Python environment bootstrap
 +- package.json            # npm scripts and dependencies
 +- playwright.config.ts    # Playwright configuration
@@ -24,7 +23,7 @@ concept-map-maker/
 +- .oxlintrc.json          # Oxlint configuration
 +- Brewfile, pip_requirements*.txt  # system and Python dependency manifests
 +- README.md, AGENTS.md, CLAUDE.md, VERSION, REPO_TYPE
-+- LICENSE.MIT.md, LICENSE.CC-BY-4.0.md
++- LICENSE.MIT, LICENSE.CC-BY-4.0
 ```
 
 ## Key subtrees
@@ -46,8 +45,8 @@ Components (`.tsx`):
 - [src/empty_state.tsx](../src/empty_state.tsx) - empty-map overlay with template buttons
 
 Shared actions:
-- [src/template_actions.ts](../src/template_actions.ts) - `load_template` (overwrite guard +
-  codec-clone), shared by the empty-state panel and the toolbar Examples group
+- [src/template_actions.ts](../src/template_actions.ts) - `clone_template` makes an editable copy for the
+  empty-state panel and the toolbar Examples group
 
 State and types:
 - [src/app_state.ts](../src/app_state.ts), [src/types.ts](../src/types.ts)
@@ -64,7 +63,10 @@ Pure modules (no Solid imports, node-testable):
   [src/edge_geometry.ts](../src/edge_geometry.ts),
   [src/map_bounds.ts](../src/map_bounds.ts),
   [src/measure_text.ts](../src/measure_text.ts)
-- [src/themes.ts](../src/themes.ts) - shape registry; re-exports palettes from `palettes.ts`
+- [src/letter_layout.ts](../src/letter_layout.ts) compares layered, center-out and spring layouts
+  for Letter export. [src/letter_spacing.ts](../src/letter_spacing.ts) handles bubble clearance
+  and [src/letter_routes.ts](../src/letter_routes.ts) handles arrow detours.
+- [src/themes.ts](../src/themes.ts) - bubble shapes and origin emphasis
 - [src/palettes.ts](../src/palettes.ts) - bubble color `PALETTES` registry and `depth_fill` helper
 - [src/templates.ts](../src/templates.ts) - prefilled example maps (`TEMPLATES`); pure data, no DOM/Solid
 - [src/label_wrap.ts](../src/label_wrap.ts) - shared verb/edge label-size source of truth
@@ -95,7 +97,7 @@ See [CODE_ARCHITECTURE.md](CODE_ARCHITECTURE.md) for how these fit together.
 
 ### tests/
 
-- `tests/test_*.mjs` - node unit tests for pure src modules; run via
+- `tests/test_*.mjs` - Node tests for pure modules and reactive app state; run via
   `node --import tsx --test` inside [check_codebase.sh](../check_codebase.sh).
 - `tests/playwright/*.spec.ts` - browser E2E specs plus
   [tests/playwright/helpers.ts](../tests/playwright/helpers.ts); run via

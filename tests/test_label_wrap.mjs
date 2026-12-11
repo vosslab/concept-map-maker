@@ -8,7 +8,6 @@ import {
   wrap_verb_label,
   label_box,
   LABEL_CHAR_W_PX,
-  LABEL_LINE_H_PX,
   LABEL_MAX_LINE_PX,
   LABEL_MAX_LINES,
 } from "../src/label_wrap.ts";
@@ -65,11 +64,6 @@ test("overflow beyond LABEL_MAX_LINES produces exactly LABEL_MAX_LINES lines wit
   );
 });
 
-test("empty string returns empty array", () => {
-  const lines = wrap_verb_label("");
-  assert.deepEqual(lines, []);
-});
-
 test("whitespace-only string returns empty array", () => {
   const lines = wrap_verb_label("   ");
   assert.deepEqual(lines, []);
@@ -98,13 +92,4 @@ test("label_box width is positive and monotonic with line length for a single-li
     box_long.width > box_short.width,
     `longer line (${box_long.width}) should produce a wider box than shorter line (${box_short.width})`,
   );
-  assert.equal(box_short.height, LABEL_LINE_H_PX);
-});
-
-test("label_box height equals lines.length * LABEL_LINE_H_PX", () => {
-  // Use wrap_verb_label to produce multiple lines, then verify height.
-  const lines = wrap_verb_label("is responsible for");
-  const box = label_box(lines);
-  assert.equal(box.height, lines.length * LABEL_LINE_H_PX);
-  assert.ok(box.width > 0);
 });

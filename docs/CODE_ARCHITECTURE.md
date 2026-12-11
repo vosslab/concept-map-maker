@@ -5,8 +5,9 @@
 Concept Map Maker is a browser-only SolidJS + TypeScript app. Students enter
 subject-verb-object triples in a spreadsheet-style table; the app derives concepts,
 auto-lays them out with dagre, renders an SVG map, validates the assignment rubric live,
-and autosaves to localStorage. There is no backend; the production build is a static
-`dist/` folder served on GitHub Pages.
+and autosaves to localStorage. GitHub Pages serves the static `dist/` folder.
+The optional [CSV render API](USAGE.md#render-csv-over-http) runs locally on the
+computer that generates the diagrams.
 
 ## Major components
 
@@ -40,10 +41,9 @@ and autosaves to localStorage. There is no backend; the production build is a st
 - [src/empty_state.tsx](../src/empty_state.tsx) - inviting overlay panel shown in the map
   pane when the document has no triples; offers one-click template buttons plus a secondary
   "Start blank". Non-modal; hidden once the first triple exists.
-- [src/template_actions.ts](../src/template_actions.ts) - shared `load_template` action called
-  by both the empty-state panel and the toolbar Examples group. Owns the overwrite guard
-  (`window.confirm` on non-empty maps) and clones the template through the codec round-trip
-  before `replace_document`.
+- [src/template_actions.ts](../src/template_actions.ts) - `clone_template` copies an example through the
+  project codec so editing a copy leaves the original intact. The toolbar uses a native
+  dialog to confirm replacement of a nonempty map.
 - [src/ui_theme_toggle.tsx](../src/ui_theme_toggle.tsx) - toolbar button that cycles the
   UI appearance between Light and Dark; persists the choice to localStorage.
 
@@ -51,12 +51,12 @@ and autosaves to localStorage. There is no backend; the production build is a st
 
 - [src/ui_theme.ts](../src/ui_theme.ts) - two-state (light / dark) appearance model.
   Exports the `UiTheme` type, load/save/apply/next helpers, and the `map_is_dark()`
-  resolved accessor (a `createMemo`). On first-ever load the initial theme is read
+  accessor. On first-ever load the initial theme is read
   once from the OS dark-mode preference and stored as a concrete `"light"` or `"dark"`;
   OS preference is not tracked live afterward. The `set_exporting_light()` flag is
   honored by `map_is_dark()` so SVG/PNG export always snapshots light colors regardless
   of the on-screen theme. `setup_map_theme()` registers a MutationObserver on the
-  `<html>` `data-ui-theme` attribute (cleaned up via `onCleanup`).
+  `<html>` `data-ui-theme` attribute and disconnects it when the effect ends.
 - [src/index.html](../src/index.html) - contains an inline `<script>` that reads
   `localStorage["concept-map-maker:ui-theme"]` and sets `data-ui-theme` on `<html>`
   before any CSS or JS loads, preventing a flash of the wrong theme.
@@ -79,8 +79,9 @@ color values for edges, arrowheads, and node borders/labels.
 - [src/app_state.ts](../src/app_state.ts) - central reactive store. Holds the
   `CmapDocument` store (title, triples, drag overrides, theme), an ephemeral
   focus/hover state, derivation memos, mutation actions, and a debounced autosave
-  effect that writes to localStorage. Geometry derivation reads triples only; rendered
-  positions resolve to a stored drag override when present, otherwise the derived layout. Also exposes the per-cell active-concept
+  effect that writes to localStorage. The editor lays out committed triples. Letter export
+  also uses the bubble shape when checking arrow placement. Drag overrides take priority
+  over positions from the layout. Also exposes the per-cell active-concept
   highlighting API: `active_concept` (focus wins over hover), `cell_classification`
   (one `Map<ConceptKey, CellRole>` per active-concept change), `set_cell_focus` /
   `set_cell_hover`, `focused_concept`, and the `CellRole` type ("same" / "from" / "to").
@@ -95,8 +96,8 @@ color values for edges, arrowheads, and node borders/labels.
   via greedy feedback-arc removal).
 - [src/graph_depth.ts](../src/graph_depth.ts) - BFS depth from origin concepts (drives
   bubble coloring).
-- [src/validate_document.ts](../src/validate_document.ts) - rubric checks (complete
-  triples, isolated concepts, typo hints).
+- [src/validate_document.ts](../src/validate_document.ts) - rubric checks and advisory warnings.
+  Parallel arrows with different verbs remain editable and exportable.
 - [src/edge_geometry.ts](../src/edge_geometry.ts) - curved edge paths and arrowhead geometry.
 - [src/map_bounds.ts](../src/map_bounds.ts) - bounding box for viewBox and export sizing.
 - [src/themes.ts](../src/themes.ts) - shape registry (`SHAPE_REGISTRY`, `ShapeSpec`,
@@ -123,8 +124,31 @@ color values for edges, arrowheads, and node borders/labels.
 - [src/csv_codec.ts](../src/csv_codec.ts) - RFC 4180 CSV/TSV parse and serialize for
   triples (Excel paste, CSV import/export).
 - [src/export_svg.ts](../src/export_svg.ts) - SVG text export and SVG/PNG download from
-  the live SVG element. Sets `set_exporting_light(true)` before the microtask flush so
+  the live SVG element. Sets `set_exporting_light(true)` before flushing Solid updates so
   both download paths snapshot authored-light colors regardless of on-screen theme.
+
+### Local CSV rendering
+
+[devel/serve_concept_maps.py](../devel/serve_concept_maps.py) accepts CSV on the loopback
+interface. It can start the regular preview or use a running one. For each request,
+[devel/render_concept_map.mjs](../devel/render_concept_map.mjs) drives the editor in
+headless Chromium and returns SVG or PDF bytes. Letter mode disables document storage.
+[src/letter_layout.ts](../src/letter_layout.ts) compares arrangements and checks routed
+arrows and labels. Each method stops after finding six conflict-free candidates with
+readable type. This bounds the work on clear maps, but a later candidate could score higher.
+
+Only the winner enters simulated annealing. A seeded shuffle visits bubbles in turn.
+Early moves can swap neighbors to untangle branches. As the temperature falls, shifts
+get smaller and the search becomes less likely to accept a lower score. Each sweep
+restarts from the best printable layout. The trial budget falls for large graphs
+because routing checks compare pairs of arrows.
+
+The search reapplies spacing and checks the routed paths at print scale. It counts each
+crossing pair once, excluding arrows with a shared endpoint. A trial can replace the
+winner only if it scores higher, preserves type size and spacing fitness, and adds no
+crossing pairs or conflicts to the totals.
+See the [export guide](USAGE.md#render-csv-over-http)
+for page sizing, spacing limits and recovery.
 
 ### Styles
 
@@ -173,7 +197,7 @@ color values for edges, arrowheads, and node borders/labels.
 - [check_codebase.sh](../check_codebase.sh) - the gate: TypeScript 7 typecheck, Oxlint typed
   checks, Prettier check, and node unit tests (`node --import tsx --test tests/test_*.mjs`).
 - `tests/test_*.mjs` - node unit tests for the pure modules (codecs, layout, depth,
-  validation, bounds, themes).
+  validation, bounds, themes) and reactive state (editing, drag overrides and autosave).
 - `tests/playwright/*.spec.ts` - browser E2E run via
   [run_playwright_tests.sh](../run_playwright_tests.sh), which auto-builds `dist/` and
   serves it during the run.
@@ -195,8 +219,3 @@ color values for edges, arrowheads, and node borders/labels.
   the `ThemeShape` union in [src/types.ts](../src/types.ts).
 - New CSS section: add a file under `src/css/` and add its `@import` to
   [src/style.css](../src/style.css).
-
-## Known gaps
-
-- Reactive memos and effects in `app_state.ts` are proven indirectly through pure helper
-  tests and Playwright runs; no direct node-level memo tests exist.

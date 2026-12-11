@@ -32,7 +32,7 @@ async function read_stdin() {
   return Buffer.concat(chunks);
 }
 
-function parse_local_url(argument) {
+export function parse_local_url(argument) {
   let url;
   try {
     url = new URL(argument);
@@ -52,7 +52,7 @@ function parse_local_url(argument) {
   return url;
 }
 
-function validate_csv(csv_bytes) {
+export function validate_csv(csv_bytes, strict_columns = false) {
   if (csv_bytes.length === 0) {
     fail_input("CSV input is empty.");
   }
@@ -66,7 +66,7 @@ function validate_csv(csv_bytes) {
 
   let rows;
   try {
-    ({ rows } = parse_triples_csv(csv_text));
+    ({ rows } = parse_triples_csv(csv_text, strict_columns));
   } catch (error) {
     const detail = error instanceof Error ? error.message : "invalid CSV";
     fail_input(`CSV input is invalid: ${detail}`);
@@ -183,8 +183,16 @@ async function select_print_theme(page, csv_bytes) {
     .selectOption(palettes[seed[1] % palettes.length]);
 }
 
-async function render_artifact(url, format, csv_bytes, expected_triple_count, is_letter) {
-  const browser = await chromium.launch({ headless: true });
+// Each CSV gets an isolated editor. A batch can reuse Chromium and save the
+// same SVG that is embedded in the PDF without redoing the layout.
+export async function render_artifact(
+  browser,
+  url,
+  format,
+  csv_bytes,
+  expected_triple_count,
+  is_letter,
+) {
   let context;
   try {
     context = await browser.newContext({ serviceWorkers: "block" });
@@ -228,10 +236,10 @@ async function render_artifact(url, format, csv_bytes, expected_triple_count, is
       throw new Error("The editor produced an invalid SVG export.");
     }
 
-    return format === "svg" ? svg_bytes : await svg_to_pdf(context, svg_bytes, is_letter);
+    const pdf = format === "svg" ? undefined : await svg_to_pdf(context, svg_bytes, is_letter);
+    return { svg: svg_bytes, pdf };
   } finally {
     await context?.close();
-    await browser.close();
   }
 }
 
@@ -254,15 +262,22 @@ async function main() {
   }
   const csv_bytes = await read_stdin();
   const rows = validate_csv(csv_bytes);
-  const artifact = await render_artifact(url, format, csv_bytes, rows.length, is_letter);
-  process.stdout.write(artifact);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const artifact = await render_artifact(browser, url, format, csv_bytes, rows.length, is_letter);
+    process.stdout.write(artifact[format]);
+  } finally {
+    await browser.close();
+  }
 }
 
-try {
-  await main();
-} catch (error) {
-  const is_input_error = error instanceof InputError;
-  const message = error instanceof Error ? error.message : "Concept-map rendering failed.";
-  process.stderr.write(`${message}\n`);
-  process.exitCode = is_input_error ? INPUT_ERROR_EXIT_CODE : BACKEND_ERROR_EXIT_CODE;
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    const is_input_error = error instanceof InputError;
+    const message = error instanceof Error ? error.message : "Concept-map rendering failed.";
+    process.stderr.write(`${message}\n`);
+    process.exitCode = is_input_error ? INPUT_ERROR_EXIT_CODE : BACKEND_ERROR_EXIT_CODE;
+  }
 }

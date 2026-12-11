@@ -117,7 +117,6 @@ test("dragged bubble tracks full distance (map-space) and persists after edit", 
 
   // Enter three triples that yield four distinct concepts.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
 
   await enter_triple(page, 1, "Rain", "fills", "Rivers");
   await enter_triple(page, 2, "Rivers", "flow to", "Sea");
@@ -211,7 +210,6 @@ test("dragged bubble tracks full distance (map-space) under non-identity zoom", 
 
   // Enter two triples to populate the canvas.
   await page.getByRole("button", { name: "+ Add row" }).click();
-  await page.waitForTimeout(100);
 
   await enter_triple(page, 1, "Cloud", "produces", "Rain");
   await enter_triple(page, 2, "Rain", "feeds", "River");

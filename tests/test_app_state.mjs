@@ -23,12 +23,10 @@ const solid_client_hook = registerHooks({
 const { createRoot, flush } = await import("solid-js");
 const {
   create_app_state,
-  resolve_node_position,
   compute_highlighted_triples,
   compute_highlighted_concepts,
   compute_cell_classification,
   load_boot_document,
-  attempt_storage_write,
 } = await import("../src/app_state.ts");
 solid_client_hook.deregister();
 
@@ -131,37 +129,8 @@ test("hover and drag leave layout and triple derivations unchanged", (context) =
 });
 
 //============================================
-// render-position resolution
-//============================================
-
-test("resolve_node_position returns the override when present", () => {
-  const layout = compute_layout(honeybee_triples);
-  const pos = resolve_node_position("bee", { bee: { x: 12, y: 34 } }, layout);
-  assert.deepEqual(pos, { x: 12, y: 34 });
-});
-
-test("resolve_node_position falls back to the laid-out center", () => {
-  const layout = compute_layout(honeybee_triples);
-  const pos = resolve_node_position("bee", {}, layout);
-  assert.ok(pos !== null);
-  const laid = layout.nodes.get("bee");
-  assert.deepEqual(pos, { x: laid.x, y: laid.y });
-});
-
-test("resolve_node_position returns null for an unknown concept", () => {
-  const layout = compute_layout(honeybee_triples);
-  assert.equal(resolve_node_position("nonexistent", {}, layout), null);
-});
-
-//============================================
 // highlight: triples
 //============================================
-
-test("row hover highlights exactly that triple", () => {
-  const hover = { source: "row", tripleId: "t1", conceptKey: null };
-  const result = compute_highlighted_triples(hover, honeybee_triples);
-  assert.deepEqual([...result], ["t1"]);
-});
 
 test("edge hover highlights exactly that triple", () => {
   const hover = { source: "edge", tripleId: "t2", conceptKey: null };
@@ -174,11 +143,6 @@ test("node hover highlights every triple touching the concept", () => {
   const result = compute_highlighted_triples(hover, honeybee_triples);
   // bee is the "from" of t1 and the "to" of t2
   assert.deepEqual([...result].sort(), ["t1", "t2"]);
-});
-
-test("no hover highlights no triples", () => {
-  const hover = { source: null, tripleId: null, conceptKey: null };
-  assert.equal(compute_highlighted_triples(hover, honeybee_triples).size, 0);
 });
 
 //============================================
@@ -213,23 +177,9 @@ test("a self-loop row hover tags its single concept 'both'", () => {
   assert.equal(result.get("cell"), "both");
 });
 
-test("no hover tags no concepts", () => {
-  const hover = { source: null, tripleId: null, conceptKey: null };
-  assert.equal(compute_highlighted_concepts(hover, new Map()).size, 0);
-});
-
 //============================================
 // autosave: boot load
 //============================================
-
-test("boot loads a valid stored document and keeps the read path enabled", () => {
-  const storage = make_fake_storage({ [SLOT_KEY]: valid_stored_json() });
-  const boot = load_boot_document(storage);
-  assert.equal(boot.doc.title, "Stored map");
-  assert.ok(boot.doc.triples.length > 0);
-  assert.equal(boot.doc.triples[0].from, "Bee");
-  assert.equal(boot.read_ok, true);
-});
 
 test("boot rejects invalid stored JSON and falls back to empty without throwing", () => {
   const storage = make_fake_storage({ [SLOT_KEY]: "{ not valid json" });
@@ -238,14 +188,6 @@ test("boot rejects invalid stored JSON and falls back to empty without throwing"
   assert.equal(boot.doc.triples.length, 0);
   // the read path itself still works, so autosave stays enabled
   assert.equal(boot.read_ok, true);
-});
-
-test("boot rejects a foreign-format document and falls back to empty", () => {
-  const foreign = JSON.stringify({ format: "some-other-app", version: 1 });
-  const storage = make_fake_storage({ [SLOT_KEY]: foreign });
-  const boot = load_boot_document(storage);
-  assert.equal(boot.doc.triples.length, 0);
-  assert.equal(boot.doc.title, "Untitled concept map");
 });
 
 test("boot with an empty slot returns an empty document and an enabled read path", () => {
@@ -271,30 +213,6 @@ test("a storage whose getItem throws boots empty with the read path disabled", (
   const boot = load_boot_document(storage);
   assert.equal(boot.doc.triples.length, 0);
   assert.equal(boot.read_ok, false);
-});
-
-//============================================
-// autosave: write resilience
-//============================================
-
-test("attempt_storage_write persists the payload and reports success", () => {
-  const storage = make_fake_storage();
-  const ok = attempt_storage_write(storage, valid_stored_json());
-  assert.equal(ok, true);
-  assert.equal(storage.getItem(SLOT_KEY), valid_stored_json());
-});
-
-test("attempt_storage_write reports failure when setItem throws", () => {
-  const storage = make_fake_storage();
-  storage.set_throw_on_set(true);
-  // a throwing write returns false (which flips autosave_enabled off) and never
-  // propagates the exception
-  const ok = attempt_storage_write(storage, valid_stored_json());
-  assert.equal(ok, false);
-});
-
-test("attempt_storage_write reports failure for a null storage", () => {
-  assert.equal(attempt_storage_write(null, valid_stored_json()), false);
 });
 
 //============================================

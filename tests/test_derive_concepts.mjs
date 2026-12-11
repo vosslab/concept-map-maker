@@ -68,11 +68,6 @@ test("same concept with different casing shares one key (first-casing-wins)", ()
   assert.deepEqual(cell.outgoing.sort(), ["t1", "t2"]);
 });
 
-test("empty input returns no concepts", () => {
-  const concepts = derive_concepts([]);
-  assert.equal(concepts.length, 0);
-});
-
 test("ordering stability: concepts appear in from/to first-appearance order across triples", () => {
   const triples = [
     { id: "t1", from: "Alpha", verb: "leads", to: "Beta" },

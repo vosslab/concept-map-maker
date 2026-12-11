@@ -43,6 +43,8 @@ export interface CmapDocument {
   title: string;
   triples: Triple[];
   overrides: Record<ConceptKey, Position>;
+  // Projects arranged with the layout tools use wrapped labels and print routing.
+  wrapped?: boolean;
   theme: Theme;
 }
 

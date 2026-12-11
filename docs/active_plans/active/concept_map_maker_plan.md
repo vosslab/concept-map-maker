@@ -6,6 +6,13 @@
 > `Definition` type or `definitions` field exists. `src/definitions_table.tsx` was
 > deleted. The rubric no longer requires 10 definitions.
 
+> **Status (2026-12-11)** This plan records the original build. Its scaffold description,
+> milestones, fixtures and theme inventory are historical. See the
+> [current architecture](../../CODE_ARCHITECTURE.md) and [editor guide](../../USAGE.md)
+> for the implemented features. The editor now offers four bubble shapes and 16 palettes.
+> The optional [local renderer](../../USAGE.md#render-csv-over-http) adds CSV-to-SVG and
+> PDF export, including Letter layout, without changing the static Pages deployment.
+
 ## Context
 
 Students in life-science courses must build concept maps: bubbles holding a single 1-3 word

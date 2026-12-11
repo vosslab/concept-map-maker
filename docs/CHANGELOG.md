@@ -4,6 +4,13 @@
 
 ### Additions and New Features
 
+- Refine the winning Letter layout with seeded simulated annealing. Check routed arrows
+  against unrelated bubbles and count crossing pairs after each proposed rearrangement.
+  In the 24-map BIOL 301 comparison, 22 scores improved and the other two layouts stayed
+  unchanged. Crossing pairs with no shared endpoint fell from 137 to 126.
+- Warn when different verbs connect the same two concepts in the same direction.
+  Keep both arrows editable and exportable. Check exact duplicates separately.
+
 - Add 14 bubble palettes for a total of 16. Show all six depth colors beside the picker
   and use the same registry for saved maps and Letter PDF selection. Add a
   [comparison sheet and color guide](REPO_COLOR_PALETTE.md).
@@ -17,6 +24,10 @@
   the resulting paths.
 
 ### Fixes and Maintenance
+
+- Remove starter-template reset instructions from the editor guide. Document local rendering,
+  Letter spacing failures and native-size export. Correct the architecture and file guides,
+  mark the original plan as historical and clarify the orphan-concept comment.
 
 - Darken Earth depth 4 from `#4d7a28` to `#4a7426` (5.08 to 5.50:1) and Fire depth 4
   from `#d03010` to `#c62e0f` (5.11 to 5.53:1). Move label selection to
@@ -37,7 +48,6 @@
   keep the entire map visible.
 - Color maps without a directed origin by distance from representative nodes in their upstream
   cycles. Reserve the origin outline for nodes with no incoming arrows.
-- Synchronized shared style guides, tests, and repository support files from the starter template.
 - Synchronized shared style guides, tests, and repository support files from the starter template.
 - Restored Solid 2 TSX compilation through the official `@solidjs/compiler` in the esbuild
   pipeline, aligned the Solid runtime packages, enabled typed Oxlint, and refreshed the npm
@@ -73,6 +83,15 @@
 - Use the visible CSV, SVG, and PNG button text as the accessible names.
 
 ### Developer Tests and Notes
+
+- Prune redundant Node and Playwright checks for removed controls, internal constants,
+  storage helpers and overlapping geometry cases. Retain the rendered icon regression,
+  palette contrast checks and Letter spacing checks. Exercise the 29-to-30 concept cutoff,
+  theme persistence and cross-highlighting through observable behavior.
+- Document a serial browser run for local connection resets. The original 40 tests and the
+  remaining 32 passed with one worker. The Node suite went from 221 to 170 tests.
+- Compare the Letter shortlist with an exhaustive pass over the same candidate layouts for
+  24 teaching maps. Scoring all candidates took longer and produced no higher-scoring winner.
 
 - Scoped `node:test` registration and added PDF CLI checks. Print now flushes theme state before
   rendering, and PDF diagnostics consistently report string values. Integration checks passed:

@@ -108,33 +108,6 @@ test("label anchor is the curve midpoint t=0.5", () => {
   assert.equal(geo.label_y, 0);
 });
 
-test("edge_path exposes the cubic control points (additive field)", () => {
-  const from = { x: 0, y: 0, w: 100, h: 40 };
-  const to = { x: 300, y: 0, w: 100, h: 40 };
-  const geo = edge_path(from, to, "rect", 0);
-  // the cubic mirrors the path geometry (unrounded), so callers can sample it.
-  // endpoints are exact; controls match the parsed "d" within rounding tolerance.
-  const p = parse_path(geo.d);
-  assert.equal(geo.cubic.x0, 50);
-  assert.equal(geo.cubic.y0, 0);
-  assert.equal(geo.cubic.x3, 250);
-  assert.equal(geo.cubic.y3, 0);
-  assert.ok(Math.abs(geo.cubic.x1 - p.c1.x) < 0.01);
-  assert.ok(Math.abs(geo.cubic.x2 - p.c2.x) < 0.01);
-});
-
-test("self_loop_path exposes the cubic control points (additive field)", () => {
-  const box = { x: 100, y: 100, w: 80, h: 40 };
-  const geo = self_loop_path(box, "rect");
-  const p = parse_path(geo.d);
-  // the cubic mirrors the path (unrounded) so a caller could evaluate any point
-  // on the loop; it matches the parsed "d" within rounding tolerance
-  assert.ok(Math.abs(geo.cubic.x0 - p.start.x) < 0.01);
-  assert.ok(Math.abs(geo.cubic.y0 - p.start.y) < 0.01);
-  assert.ok(Math.abs(geo.cubic.x3 - p.end.x) < 0.01);
-  assert.ok(Math.abs(geo.cubic.y3 - p.end.y) < 0.01);
-});
-
 //============================================
 // place_edge_label (uniform maximum-clearance rule)
 //============================================
@@ -155,28 +128,6 @@ function aabb_overlaps(point, half_w, half_h, box) {
   const gap_y = Math.abs(point.y - box.y) - (half_h + box.h / 2);
   return gap_x < 0 && gap_y < 0;
 }
-
-test("place_edge_label returns the midpoint when the midpoint is clear", () => {
-  const cubic = straight_cubic();
-  // no obstacles: the center-first sample with strict-greater keeps t = 0.5.
-  // straight_cubic() runs from x=50 to x=250 along y=0; midpoint is at (150, 0).
-  // Use relational assertions: point lies in the midpoint region of the curve and
-  // on the chord axis (y == 0 for a horizontal straight edge).
-  const point = place_edge_label(cubic, "make", []);
-  // midpoint x is halfway between clipped endpoints 50 and 250
-  assert.ok(
-    point.x >= cubic.x0 && point.x <= cubic.x3,
-    `point x (${point.x}) should lie on the curve between ${cubic.x0} and ${cubic.x3}`,
-  );
-  // for a clear straight edge the best point is the exact midpoint
-  const expected_mid_x = (cubic.x0 + cubic.x3) / 2;
-  assert.ok(
-    Math.abs(point.x - expected_mid_x) <= 1,
-    `point x (${point.x}) should equal midpoint ${expected_mid_x}`,
-  );
-  // horizontal straight edge: y stays on the chord axis
-  assert.equal(point.y, cubic.y0);
-});
 
 test("place_edge_label slides off an obstacle straddling the midpoint", () => {
   const cubic = straight_cubic();

@@ -5,6 +5,7 @@
 // for bubbles, relationship labels, and routes; only then do we judge its
 // physical print scale and drawing quality.
 
+import type { Point } from "./edge_geometry";
 import { segment_or_polyline_clears } from "./edge_routing";
 import { compute_letter_routes, letter_curvatures } from "./letter_routes";
 import { LABEL_CORRIDOR_PX, print_geometry } from "./letter_labels";
@@ -32,6 +33,7 @@ const CONCEPT_FONT_PT = 10.5;
 const VERB_FONT_PT = 9;
 const MIN_CONCEPT_PRINT_PT = 8;
 const MIN_VERB_PRINT_PT = 7;
+const CROSSING_COST = 75;
 
 interface RecordNode {
   key: ConceptKey;
@@ -43,12 +45,26 @@ interface RecordNode {
   order: number;
 }
 
-type Method = "layered" | "center-out" | "spring";
+export const ARRANGEMENTS = {
+  auto: "Best fit",
+  layered: "Layered",
+  "center-out": "Center out",
+  spring: "Spring",
+} as const;
+export type Arrangement = keyof typeof ARRANGEMENTS;
+type Method = Exclude<Arrangement, "auto"> | "current";
 
 interface Candidate {
   method: Method;
   layout: LayoutResult;
   score: number;
+}
+
+interface Finalist extends Candidate {
+  conflicts: number;
+  verb_pt: number;
+  crossings: number;
+  spacing: number;
 }
 
 interface Rectangle {
@@ -225,16 +241,33 @@ function box_gap(left: Rectangle, right: Rectangle): number {
   );
 }
 
-function orientation(a: LayoutNode, b: LayoutNode, c: LayoutNode): number {
+function orientation(a: Point, b: Point, c: Point): number {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
-function segments_cross(a: LayoutNode, b: LayoutNode, c: LayoutNode, d: LayoutNode): boolean {
+function segments_cross(a: Point, b: Point, c: Point, d: Point): boolean {
   const ab_c = orientation(a, b, c);
   const ab_d = orientation(a, b, d);
   const cd_a = orientation(c, d, a);
   const cd_b = orientation(c, d, b);
   return ab_c > 0 !== ab_d > 0 && cd_a > 0 !== cd_b > 0;
+}
+
+// A curved arrow can cross a neighbor even if the center-to-center chords
+// miss. Count the pair once, ignoring arrows that share an endpoint.
+function paths_cross(first: Point[], second: Point[]): boolean {
+  for (let i = 1; i < first.length; i++) {
+    const a = first[i - 1]!;
+    const b = first[i]!;
+    for (let j = 1; j < second.length; j++) {
+      const c = second[j - 1]!;
+      const d = second[j]!;
+      if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.min(a.x, b.x) > Math.max(c.x, d.x))
+        continue;
+      if (segments_cross(a, b, c, d)) return true;
+    }
+  }
+  return false;
 }
 
 function segment_hits_rect(from: LayoutNode, to: LayoutNode, box: Rectangle): boolean {
@@ -272,11 +305,8 @@ export function spacing_fitness(layout: LayoutResult): number {
   return 20 * Math.min(quantile(0.25), 16) - 60 * spread;
 }
 
-function assess_print_geometry(
-  layout: LayoutResult,
-  triples: Triple[],
-  shape: ThemeShape,
-): { penalty: number; verb_pt: number; conflicts: number } {
+function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeShape): Finalist {
+  const { layout } = option;
   const nodes = [...layout.nodes.values()];
   const edges: LabelEdgeInput[] = [];
   for (const { from, to, verb, id } of triples) {
@@ -307,14 +337,31 @@ function assess_print_geometry(
   const placed: Rectangle[] = [];
   let penalty = 0;
   let conflicts = 0;
-  // Obstacle avoidance may push a reciprocal pair back into the same lane.
-  // Compare the two routed center sections before accepting that placement.
+  let crossings = 0;
+  // Check the routed paths against unrelated bubbles and one another.
   for (const [index, edge] of edges.entries()) {
     if (edge.is_self_loop) continue;
+    const first = paths.get(edge.id)!;
+    for (const node of nodes) {
+      if (
+        node !== edge.from_box &&
+        node !== edge.to_box &&
+        !segment_or_polyline_clears(first, node, 0)
+      )
+        conflicts++;
+    }
     for (const other of edges.slice(index + 1)) {
-      if (edge.from_key !== other.to_key || edge.to_key !== other.from_key) continue;
-      const first = paths.get(edge.id)!;
+      if (other.is_self_loop || edge.from_key === other.from_key || edge.to_key === other.to_key)
+        continue;
       const second = paths.get(other.id)!;
+      if (
+        edge.from_key !== other.to_key &&
+        edge.to_key !== other.from_key &&
+        paths_cross(first, second)
+      )
+        crossings++;
+      if (edge.from_key !== other.to_key || edge.to_key !== other.from_key) continue;
+      // A detour can push reciprocal arrows back into the same lane.
       const a = route_center(first);
       const b = route_center(second);
       const separation = Math.hypot(a.x - b.x, a.y - b.y);
@@ -358,7 +405,14 @@ function assess_print_geometry(
   // Replace the preliminary gap score with one at the final routed scale.
   const verb_pt = (VERB_FONT_PT * points_per_unit(right - left, bottom - top)) / 0.75;
   const actual = spacing_fitness({ ...layout, width: right - left, height: bottom - top });
-  return { penalty: penalty + spacing_fitness(layout) - actual, verb_pt, conflicts };
+  return {
+    ...option,
+    score: option.score - (penalty + spacing_fitness(layout) - actual),
+    verb_pt,
+    conflicts,
+    crossings,
+    spacing: actual,
+  };
 }
 
 function score_candidate(layout: LayoutResult, triples: Triple[]): number {
@@ -433,20 +487,96 @@ function score_candidate(layout: LayoutResult, triples: Triple[]): number {
     aspect_cost -
     concept_deficit * 520 -
     verb_deficit * 520 -
-    crossings * 75 -
+    crossings * CROSSING_COST -
     obstacles * 52 -
     label_congestion * 46
   );
 }
 
+// A fixed sequence makes the same map reproducible across exports. Keep the
+// walk separate from the best printable result: a downhill step can help a
+// neighboring bubble move, but it must never become the saved result.
+function refine_layout(start: Finalist, triples: Triple[], shape: ThemeShape): Finalist {
+  const keys = [...start.layout.nodes.keys()];
+  if (keys.length < 3) return start;
+  // Park-Miller generator, local to this export.
+  let seed = 1;
+  function random(): number {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+
+  let current = start;
+  let best = start;
+  // Try four shuffled sweeps on a classroom map. Route checks compare pairs
+  // of arrows, so scale down the trial budget for larger inputs. A fixed
+  // work budget avoids machine-dependent results from a wall-clock cutoff.
+  const size = Math.max(keys.length, triples.length, 40);
+  const steps = Math.min(4 * keys.length, Math.floor(128 * (40 / size) ** 2));
+  for (let step = 0; step < steps; step++) {
+    const heat = 1 - step / steps;
+    const index = step % keys.length;
+    if (index === 0) current = best;
+    const pick = index + Math.floor(random() * (keys.length - index));
+    const key = keys[pick]!;
+    keys[pick] = keys[index]!;
+    keys[index] = key;
+    const node = current.layout.nodes.get(key)!;
+    const nodes = new Map(current.layout.nodes);
+    // Small shifts cannot reverse two crowded branches. Try exchanging
+    // positions with a nearby bubble while the map still has crossings.
+    if (step < keys.length && heat > 0.5 && current.crossings > 0) {
+      const distance = (other: LayoutNode): number =>
+        Math.hypot(node.x - other.x, node.y - other.y);
+      const peers = [...nodes].filter(([id]) => id !== key);
+      peers.sort((a, b) => distance(a[1]) - distance(b[1]));
+      const [other_key, other] = peers[Math.floor(random() * 2)]!;
+      nodes.set(key, { ...node, x: other.x, y: other.y });
+      nodes.set(other_key, { ...other, x: node.x, y: node.y });
+    } else {
+      const offset = (2 * random() - 1) * LABEL_LINE_H_PX * (0.25 + 3 * heat);
+      const horizontal = random() < 0.5;
+      nodes.set(key, {
+        ...node,
+        x: node.x + (horizontal ? offset : 0),
+        y: node.y + (horizontal ? 0 : offset),
+      });
+    }
+    // Reapply the same word corridors and physical spacing as the original
+    // layout. The move can displace neighbors and change the printed scale.
+    const layout = space_layout({ ...current.layout, nodes }, triples, false);
+    if (!layout) continue;
+    // Routing can only expand the bounds. Skip trials that already shrink
+    // the words even before the extra space for arrows and labels.
+    const scale = points_per_unit(layout.width, layout.height) / 0.75;
+    if (scale * VERB_FONT_PT < start.verb_pt - 1e-9) continue;
+    const score = score_candidate(layout, triples);
+    if (!Number.isFinite(score)) continue;
+    const next = evaluate_finalist({ method: start.method, layout, score }, triples, shape);
+    if (!Number.isFinite(next.score) || next.conflicts > best.conflicts) continue;
+    if (next.verb_pt < start.verb_pt || next.crossings > best.crossings) continue;
+    if (next.spacing >= start.spacing && next.score > best.score) best = next;
+    // Start with enough energy to cross a small spacing penalty and cool
+    // toward greedy moves as the steps shrink.
+    const delta = next.score - current.score + CROSSING_COST * (current.crossings - next.crossings);
+    if (delta >= 0 || random() < Math.exp(delta / (40 * heat))) current = next;
+  }
+  return best;
+}
+
 // Give every method its own shortlist. Only the finalists incur the cost of
 // routing the connectors and placing text against the actual themed shapes.
-export function letter_candidates(triples: Triple[], shape: ThemeShape = "rounded"): Candidate[] {
+export function letter_candidates(
+  triples: Triple[],
+  shape: ThemeShape = "rounded",
+  choice: Arrangement = "auto",
+): Finalist[] {
   const layered = [hierarchical_layout(triples, "TB"), hierarchical_layout(triples, "LR")];
-  const radial = centered_layouts(triples, sized_nodes(triples));
-  const finalists: (Candidate & { conflicts: number })[] = [];
+  const radial = choice === "layered" ? [] : centered_layouts(triples, sized_nodes(triples));
+  const finalists: Finalist[] = [];
   const small_type: typeof finalists = [];
   function compare(method: Method, seeds: LayoutResult[]): void {
+    if (choice !== "auto" && choice !== method) return;
     const options: Candidate[] = [];
     for (const seed of seeds) {
       const layout = space_layout(seed, triples, method === "spring");
@@ -457,15 +587,14 @@ export function letter_candidates(triples: Triple[], shape: ThemeShape = "rounde
     options.sort((a, b) => b.score - a.score);
     let count = 0;
     for (const option of options) {
-      const { penalty, verb_pt, conflicts } = assess_print_geometry(option.layout, triples, shape);
-      option.score -= penalty;
-      if (!Number.isFinite(option.score)) continue;
-      if (verb_pt < 6) {
-        small_type.push({ ...option, conflicts });
+      const finalist = evaluate_finalist(option, triples, shape);
+      if (!Number.isFinite(finalist.score)) continue;
+      if (finalist.verb_pt < 6) {
+        small_type.push(finalist);
         continue;
       }
-      finalists.push({ ...option, conflicts });
-      if (!conflicts && ++count === 6) break;
+      finalists.push(finalist);
+      if (!finalist.conflicts && ++count === 6) break;
     }
   }
   compare("layered", layered);
@@ -477,17 +606,61 @@ export function letter_candidates(triples: Triple[], shape: ThemeShape = "rounde
   // A larger font or a better average gap must never buy a covered arrow
   // or a phrase touching a bubble when a conflict-free layout is available.
   const fewest = Math.min(...eligible.map((option) => option.conflicts));
-  return eligible.filter((option) => option.conflicts === fewest).sort((a, b) => b.score - a.score);
+  const ranked = eligible
+    .filter((option) => option.conflicts === fewest)
+    .sort((a, b) => b.score - a.score);
+  if (ranked[0]) ranked[0] = refine_layout(ranked[0], triples, shape);
+  return ranked;
+}
+
+// A student can start from hand-placed centers. Use the same label sizes,
+// separation pass and routed score as automatic Letter export.
+export function refine_positions(
+  triples: Triple[],
+  shape: ThemeShape,
+  positions: ReadonlyMap<ConceptKey, Point>,
+): Finalist | undefined {
+  const nodes = sized_nodes(triples);
+  for (const [key, node] of nodes) {
+    const center = positions.get(key);
+    if (!center) return undefined;
+    node.x = center.x;
+    node.y = center.y;
+  }
+  const layout = space_layout({ nodes, width: 0, height: 0 }, triples, false);
+  if (!layout) return undefined;
+  const start = evaluate_finalist(
+    { method: "current", layout, score: score_candidate(layout, triples) },
+    triples,
+    shape,
+  );
+  if (!Number.isFinite(start.score)) return undefined;
+  return refine_layout(start, triples, shape);
+}
+
+// Saved coordinates are ordinary drag overrides. Only remeasure the bubbles
+// when editing a saved arrangement, without running the search as users type.
+export function wrap_layout(base: LayoutResult, triples: Triple[]): LayoutResult {
+  const nodes = sized_nodes(triples);
+  for (const [key, node] of nodes) {
+    const fallback = base.nodes.get(key);
+    if (fallback) {
+      node.x = fallback.x;
+      node.y = fallback.y;
+    }
+  }
+  return { ...base, nodes, export_padding: EXPORT_PADDING_PX };
 }
 
 export function compute_letter_layout(
   triples: Triple[],
   shape: ThemeShape = "rounded",
+  choice: Arrangement = "auto",
 ): LayoutResult {
   if (triples.every((triple) => !is_complete_row(triple))) {
     return { nodes: new Map(), width: 0, height: 0, export_padding: EXPORT_PADDING_PX };
   }
-  const best = letter_candidates(triples, shape)[0];
+  const best = letter_candidates(triples, shape, choice)[0];
   if (!best) throw new Error("No Letter layout fits the minimum bubble spacing");
   return best.layout;
 }

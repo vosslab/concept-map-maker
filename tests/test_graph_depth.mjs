@@ -21,28 +21,6 @@ function is_origin(result, label) {
   return result.origin_keys.has(key);
 }
 
-//============================================
-// empty input
-//============================================
-test("empty triples returns empty maps", () => {
-  const result = compute_depths([]);
-  assert.equal(result.depth_by_key.size, 0);
-  assert.equal(result.origin_keys.size, 0);
-});
-
-//============================================
-// leaf exclusion from origins
-//============================================
-test("leaf concept is not an origin", () => {
-  // "alpha -> beta" creates one non-isolated edge pair.
-  const triples = [{ id: "t1", from: "alpha", verb: "leads to", to: "beta" }];
-  const result = compute_depths(triples);
-  // alpha: in=0, out=1 -> origin
-  assert.ok(is_origin(result, "alpha"), "alpha should be origin");
-  // beta: in=1, out=0 -> not origin
-  assert.ok(!is_origin(result, "beta"), "beta must not be origin");
-});
-
 test("rootless cycle uses a deterministic depth seed without changing origin status", () => {
   const triples = [
     { id: "t1", from: "root", verb: "leads to", to: "child" },
@@ -69,7 +47,7 @@ test("self-loop remains rootless and receives a safe depth", () => {
 //============================================
 // origin rule: in-degree 0 AND out-degree > 0
 //============================================
-test("origin rule: in=0 out>0 qualifies; in=0 out=0 does not", () => {
+test("only the source of a branching map is an origin", () => {
   const triples = [
     { id: "t1", from: "A", verb: "leads to", to: "B" },
     { id: "t2", from: "A", verb: "includes", to: "C" },

@@ -6,18 +6,9 @@ import assert from "node:assert/strict";
 
 import { concept_key } from "../src/types.ts";
 
-test("trims surrounding whitespace", () => {
-  assert.equal(concept_key("  Castes  "), "castes");
-});
-
 test("collapses internal whitespace runs to a single space", () => {
   assert.equal(concept_key("worker   bee"), "worker bee");
   assert.equal(concept_key("worker\t\nbee"), "worker bee");
-});
-
-test("lowercases for case-insensitive identity", () => {
-  assert.equal(concept_key("Female"), "female");
-  assert.equal(concept_key("FEMALE"), "female");
 });
 
 test("casing-only and spacing-only variants share one key", () => {

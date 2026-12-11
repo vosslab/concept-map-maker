@@ -4,8 +4,10 @@
 // chain (validation memo in app_state) and exposed to the rubric panel via the
 // ValidationItem list.
 
-import type { CmapDocument, ValidationItem, ConceptKey } from "./types.js";
+import type { CmapDocument, ValidationItem, ConceptKey, Triple } from "./types.js";
 import { concept_key } from "./types.js";
+
+export const MINIMUM_CONCEPTS = 30;
 
 //============================================
 // levenshtein_distance_at_most_1
@@ -91,12 +93,12 @@ export function validate_document(doc: CmapDocument): ValidationItem[] {
   const unique_concept_count = concept_keys_set.size;
   results.push({
     rule: "min_30_concepts",
-    level: unique_concept_count >= 30 ? "pass" : "fail",
+    level: unique_concept_count >= MINIMUM_CONCEPTS ? "pass" : "fail",
     message:
-      unique_concept_count >= 30
-        ? `${unique_concept_count} unique concepts (meets minimum of 30)`
-        : `Only ${unique_concept_count} unique concept${unique_concept_count === 1 ? "" : "s"} - need at least 30`,
-    conceptKeys: unique_concept_count < 30 ? concept_keys_list : undefined,
+      unique_concept_count >= MINIMUM_CONCEPTS
+        ? `${unique_concept_count} unique concepts (meets minimum of ${MINIMUM_CONCEPTS})`
+        : `Only ${unique_concept_count} unique concept${unique_concept_count === 1 ? "" : "s"} - need at least ${MINIMUM_CONCEPTS}`,
+    conceptKeys: unique_concept_count < MINIMUM_CONCEPTS ? concept_keys_list : undefined,
   });
 
   //--------------------------------------------------
@@ -134,18 +136,10 @@ export function validate_document(doc: CmapDocument): ValidationItem[] {
   //--------------------------------------------------
   // QUALITY WARN: orphan concepts (degree 0 - no edges at all)
   //--------------------------------------------------
-  // An orphan is a concept that appears in no complete triple as either from or to.
-  // Because concept_keys_set only holds keys from complete triples, a degree-0
-  // concept only arises if it was added through partial rows. We compute degree
-  // from complete_triples directly.
+  // Partial rows can introduce concepts on either side of an arrow. Warn only
+  // when a concept appears in those rows and never in a complete connection.
   const from_keys = new Set<ConceptKey>(complete_triples.map((t) => concept_key(t.from)));
   const to_keys = new Set<ConceptKey>(complete_triples.map((t) => concept_key(t.to)));
-  // A concept key is orphaned when it has neither outgoing nor incoming edges
-  // (i.e., not in from_keys AND not in to_keys). Since concept_keys_set is built
-  // from complete triples, every key appears in at least one side. An orphan can
-  // only appear if a concept is exclusively the "from" with no outgoing edges
-  // because its only partner rows are partial. Re-derive: consider all keys that
-  // appear in non-blank rows (including partial).
   const all_seen_keys = new Set<ConceptKey>();
   for (const t of non_blank_triples) {
     if (t.from.trim() !== "") all_seen_keys.add(concept_key(t.from));
@@ -179,18 +173,32 @@ export function validate_document(doc: CmapDocument): ValidationItem[] {
   }
 
   //--------------------------------------------------
-  // QUALITY WARN: duplicate triples (same from/verb/to keys)
+  // Separate exact repeats from different claims drawn between the same bubbles.
   //--------------------------------------------------
-  const seen_triple_keys = new Set<string>();
+  const verbs_by_pair = new Map<string, Map<string, Triple>>();
   const duplicate_triple_ids: string[] = [];
   for (const t of complete_triples) {
-    const triple_key =
-      concept_key(t.from) + "\x00" + concept_key(t.verb) + "\x00" + concept_key(t.to);
-    if (seen_triple_keys.has(triple_key)) {
+    const pair = JSON.stringify([concept_key(t.from), concept_key(t.to)]);
+    const verb = concept_key(t.verb);
+    const verbs = verbs_by_pair.get(pair);
+    if (!verbs) {
+      verbs_by_pair.set(pair, new Map([[verb, t]]));
+    } else if (verbs.has(verb)) {
       duplicate_triple_ids.push(t.id);
     } else {
-      seen_triple_keys.add(triple_key);
+      verbs.set(verb, t);
     }
+  }
+  for (const verbs of verbs_by_pair.values()) {
+    if (verbs.size < 2) continue;
+    const arrows = Array.from(verbs.values());
+    const first = arrows[0]!;
+    results.push({
+      rule: "parallel_arrows",
+      level: "warn",
+      message: `${arrows.length} different verbs connect "${first.from.trim()}" to "${first.to.trim()}". Do you need each arrow?`,
+      tripleIds: arrows.map((arrow) => arrow.id),
+    });
   }
   if (duplicate_triple_ids.length > 0) {
     results.push({

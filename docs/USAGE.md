@@ -1,123 +1,17 @@
-# USAGE.md
-
-How to run the tools in this repository.
-
-## reset_repo.py
-
-`reset_repo.py` is the bootstrap entry point for a new consumer repo cloned from this
-template. It runs an interactive interview (project type, code license, docs license,
-PyPI intent, stage, commit), writes the `REPO_TYPE` marker, installs license files,
-seeds `pyproject.toml` when PyPI is requested, runs propagation, and removes
-template-meta paths.
-
-### Normal use (interactive)
-
-```bash
-source source_me.sh && python3 reset_repo.py
-```
-
-The script interviews you in your terminal. No flags are required for normal use.
-
-### CLI flags
-
-| Flag | Description |
-| --- | --- |
-| `--config <file>` | Supply interview answers from a JSON file (testing/reproducibility mode) |
-| `--dry-run` | Log planned actions without writing any files |
-| `-h` | Show help and exit |
-
-### Config mode (testing/reproducibility interface)
-
-`--config` is intended for automated testing and reproducible resets, not for
-routine human use. Pass a JSON file with the interview answers:
-
-```bash
-source source_me.sh && python3 reset_repo.py --config my_config.json
-```
-
-Config mode is non-interactive: the script reads answers from the file and proceeds
-without prompting. This replaces the interactive interview for the run.
-
-#### JSON schema
-
-| Key | Required | Values | Notes |
-| --- | --- | --- | --- |
-| `project_type` | YES | `python` / `p`, `typescript` / `t`, `rust` / `r`, `other` / `o` | Short alias or full token |
-| `code_license` | YES | SPDX identifier or alias (e.g. `MIT`, `m`, `GPL-3.0`, `g`) | Resolved via `resolve_license` |
-| `docs_license` | no | SPDX identifier or alias | Default: `CC-BY-4.0` |
-| `pypi` | no | `true` / `false` | Default: `false`; Python-only |
-| `stage` | no | `true` / `false` | Default: `true` |
-| `commit` | no | `true` / `false` | Default: `false` |
-
-#### Minimal example
-
-```json
-{
-  "project_type": "python",
-  "code_license": "GPL-3.0"
-}
-```
-
-#### Full example
-
-```json
-{
-  "project_type": "typescript",
-  "code_license": "MIT",
-  "docs_license": "CC-BY-4.0",
-  "stage": false,
-  "commit": false
-}
-```
-
-### Folder-name guard
-
-The script refuses to run when the repo root directory is named exactly
-`starter-repo-template`. This protects the template development checkout from
-accidental destruction.
-
-If you see this error, clone or rename the repo to your project name first:
-
-```
-This repo is named starter-repo-template. Clone or rename it to the consumer project name before running reset.
-```
-
-The guard checks the folder name only; it does not inspect remotes or origin URLs.
-
-### Outside a git repo
-
-Running `reset_repo.py` outside a git repository exits with a clear message
-instead of a raw subprocess traceback.
-
-## E2E test harness
-
-For the clone-based reset E2E harness (LOCAL and REMOTE modes), see
-[E2E_TESTS.md](E2E_TESTS.md) and the inline documentation in
-`tests/meta/e2e/e2e_reset_routing.py`. The harness is template-meta:
-it lives under `tests/meta/e2e/` and is removed by reset.
-
-Run all offline E2E tests:
-
-```bash
-bash tests/meta/e2e/run_all.sh
-```
-
-Run a single E2E test:
-
-```bash
-source source_me.sh && python3 tests/meta/e2e/e2e_reset_routing.py
-```
+# Using Concept Map Maker
 
 ## Concept map app
 
 Run `./run_web_server.sh` to build and serve the app locally. The production build is written
 to `dist/`.
 
-Enter concepts and verb phrases in the triples table; the map and rubric update as the rows
-change. Drag bubbles to adjust map geometry. **Move concept** uses labeled direction controls
-to make the selected movement explicit. Focus in the table highlights the committed concept;
-cell drafts remain editable until committed. The document, including geometry overrides,
-autosaves in the browser.
+Enter the two concepts and the verb phrase that connects them in each row. The map and
+rubric update when you commit the edit. Select a concept in the table to highlight it on
+the map. Drag a bubble or use **Move concept** to adjust its position. The browser saves
+your changes automatically.
+
+If two arrows connect the same concepts in the same direction with different verbs,
+the rubric asks whether you need both. You can keep, save and export both arrows.
 
 Use **Palette** above the map to choose one of [16 bubble palettes](REPO_COLOR_PALETTE.md).
 The strip shows all six depth colors from the origin to the deepest concepts.
@@ -137,7 +31,8 @@ source source_me.sh && python3 devel/serve_concept_maps.py \
 
 If a preview is already running, omit `--start-preview` and give its port with `--app-port`.
 
-When the API prints its address, send the CSV as the HTTP request body.
+When the API prints its address, send the UTF-8 CSV as the HTTP request body.
+Press Ctrl+C to stop the API and any preview it started. An existing preview stays open.
 
 ```bash
 curl --fail-with-body -H 'Content-Type: text/csv' --data-binary @map.csv \
@@ -158,19 +53,23 @@ The score uses each bubble's distance to its nearest neighbor. It rewards cleara
 most crowded quarter and penalizes wide variation across the page. It also weighs type size,
 crossings and page fit. The finalists get a second check with the chosen shape and routed arrows.
 If any finalist can print the connecting words at 6 points or larger, smaller type is excluded.
-Very large maps may still need a larger sheet. Omit `page=letter` for the native drawing size.
+If all finalists need smaller type, the PDF uses smaller type. If no layout can maintain
+the minimum bubble spacing, rendering fails and the API returns a JSON error.
 
-To export at the standard diagram size, use `format=pdf` or `format=svg` without `page=letter`.
-The local endpoint returns a JSON error with a non-success status when a request fails.
+Letter export then tries small shifts and swaps between nearby bubbles in the winning
+layout. It keeps a change only if the score improves without shrinking the type,
+lowering the spacing score or increasing the number of conflicts or crossing arrow pairs.
+The same CSV and theme produce the same sequence of moves. This step runs automatically
+and leaves the editor layout alone.
+
+For a crowded map, omit `page=letter` to export a native-size PDF or SVG. Print on larger
+paper or simplify the map before retrying Letter export.
 
 ### Examples picker
 
-The toolbar includes an **Examples** group with three prefilled concept maps (Honeybees, Water
-cycle, Photosynthesis). Click any button to load that map; if the current map has triples you will
-be asked to confirm before the existing content is replaced. Opening a project JSON file also
-requires native confirmation before replacing a nonempty map. The same three buttons appear in
-the empty-state panel shown when the map has no triples.
+Choose **Honeybees**, **Water cycle** or **Photosynthesis** from the toolbar or the empty
+map panel. If your map already has rows, the editor asks before replacing it with an
+example or a saved project.
 
-For the guided browser walkthrough, run
-Run `bash devel/run_walkthrough_demo.sh` for the guided browser walkthrough. See
-[run_walkthrough_demo.sh](../devel/run_walkthrough_demo.sh).
+Run `bash devel/run_walkthrough_demo.sh` for the
+[guided browser walkthrough](../devel/run_walkthrough_demo.sh).

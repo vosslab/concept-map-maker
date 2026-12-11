@@ -2,8 +2,7 @@
 
 Backlog scratchpad for small tasks without timelines.
 For larger planned work, see [docs/ROADMAP.md](ROADMAP.md).
-For the active implementation plan, see
-`docs/active_plans/active/concept_map_maker_plan.md`.
+See [the original implementation plan](active_plans/active/concept_map_maker_plan.md) for background.
 
 ## Docs
 
