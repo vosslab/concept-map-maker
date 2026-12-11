@@ -45,7 +45,7 @@ export function letter_curvatures(
   for (const edge of edges) {
     const value = base.get(edge.id);
     if (!value || edge.is_self_loop) continue;
-    const { cubic } = edge_path(edge.from_box, edge.to_box, shape, 0);
+    const { cubic } = edge_path(edge.from_box, edge.to_box, shape, 0, edge.departure);
     const length = Math.hypot(cubic.x3 - cubic.x0, cubic.y3 - cubic.y0);
     // Midpoint displacement is 3/4 of the control point offset.
     base.set(edge.id, Math.abs(value) * Math.max(1, Math.min(3, 100 / length)));
@@ -73,7 +73,7 @@ export function letter_curvatures(
 export function sample_cubic(edge: RouteEdge, shape: ThemeShape, curvature: number): Point[] {
   const cubic = edge.is_self_loop
     ? self_loop_path(edge.from_box, shape).cubic
-    : edge_path(edge.from_box, edge.to_box, shape, curvature).cubic;
+    : edge_path(edge.from_box, edge.to_box, shape, curvature, edge.departure).cubic;
   const points: Point[] = [];
   for (let index = 0; index <= CURVE_SAMPLES; index += 1) {
     const t = index / CURVE_SAMPLES;
@@ -251,12 +251,19 @@ function clipped_route(edge: RouteEdge, points: Point[], shape: ThemeShape): Poi
   if (first_waypoint === undefined || penultimate_waypoint === undefined) {
     return points;
   }
-  const start = clip_boundary(
-    edge.from_box,
-    first_waypoint.x - edge.from_box.x,
-    first_waypoint.y - edge.from_box.y,
-    shape,
-  );
+  // A detour can head away from the target. Only use its assigned side
+  // when the first leg leaves the source outward.
+  const use_side =
+    edge.departure &&
+    (first_waypoint.x - edge.departure.x) * (edge.departure.x - edge.from_box.x) > 0;
+  const start = use_side
+    ? edge.departure!
+    : clip_boundary(
+        edge.from_box,
+        first_waypoint.x - edge.from_box.x,
+        first_waypoint.y - edge.from_box.y,
+        shape,
+      );
   const end = clip_boundary(
     edge.to_box,
     penultimate_waypoint.x - edge.to_box.x,

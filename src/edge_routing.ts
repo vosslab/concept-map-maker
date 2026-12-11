@@ -28,11 +28,12 @@
 // DETERMINISTIC: stable input-order iteration, deterministic tie-breaks, and no
 // Math.random / Date. The same input always yields the same map.
 //
-// PURE: zero DOM or Solid imports. Imports only the geometry module.
+// PURE: zero DOM or Solid imports.
 
-import type { ThemeShape } from "./types.ts";
+import type { ThemeShape, Triple } from "./types.ts";
+import { concept_key } from "./types";
 import type { NodeBox, Point } from "./edge_geometry";
-import { edge_path, cubic_point } from "./edge_geometry";
+import { clip_boundary, edge_path, cubic_point } from "./edge_geometry";
 
 // Extra space, in pixels, an obstacle node must keep between itself and any
 // routed edge that is not attached to it. Obstacle rects are inflated by this
@@ -74,6 +75,77 @@ export interface RouteEdge {
   from_box: NodeBox;
   to_box: NodeBox;
   is_self_loop: boolean;
+  departure?: Point;
+}
+
+interface RenderableEdge extends RouteEdge {
+  triple: Triple;
+  verb: string;
+}
+
+// Assign exits before obstacle routing so the canvas, its labels and the
+// layout search all see the same curves. Group by source and side, then
+// order by bearing to avoid crossing the stems next to the source.
+export function renderable_edges(
+  triples: Triple[],
+  boxes: ReadonlyMap<string, NodeBox>,
+  shape: ThemeShape,
+): RenderableEdge[] {
+  const result: RenderableEdge[] = [];
+  const groups = new Map<NodeBox, RenderableEdge[]>();
+  for (const triple of triples) {
+    const from_key = concept_key(triple.from);
+    const to_key = concept_key(triple.to);
+    const from_box = boxes.get(from_key);
+    const to_box = boxes.get(to_key);
+    if (!from_box || !to_box || !triple.verb.trim()) continue;
+    const edge = {
+      triple,
+      id: triple.id,
+      verb: triple.verb,
+      from_key,
+      to_key,
+      from_box,
+      to_box,
+      is_self_loop: from_key === to_key,
+    };
+    result.push(edge);
+    if (edge.is_self_loop) continue;
+    const group = groups.get(from_box) ?? [];
+    group.push(edge);
+    groups.set(from_box, group);
+  }
+  for (const [source, group] of groups) {
+    if (group.length < 2) continue;
+    for (const side of [-1, 1]) {
+      const fan = group.filter(({ to_box }) => {
+        const run = side * (to_box.x - source.x);
+        return run > source.w / 2 && run > Math.abs(to_box.y - source.y);
+      });
+      if (fan.length < 2 || fan.every((edge) => edge.to_key === fan[0]!.to_key)) continue;
+      const slope = ({ to_box }: RouteEdge): number =>
+        (to_box.y - source.y) / Math.abs(to_box.x - source.x);
+      fan.sort((a, b) => slope(a) - slope(b));
+      // Keep naturally separated links where they are. Move a group
+      // only when the side would give its closest pair more space.
+      const exits = fan.map(({ to_box }) =>
+        clip_boundary(source, to_box.x - source.x, to_box.y - source.y, shape),
+      );
+      const pitch = source.h / fan.length;
+      const crowded = exits.some((point, i) => {
+        const previous = exits[i - 1];
+        return previous && Math.hypot(point.x - previous.x, point.y - previous.y) < pitch;
+      });
+      if (!crowded) continue;
+      for (const [index, edge] of fan.entries()) {
+        // Leave half a slot clear at either corner. Intersect with the
+        // actual silhouette so the stem also meets oval and capsule edges.
+        const offset = source.h * ((index + 0.5) / fan.length - 0.5);
+        edge.departure = clip_boundary(source, (side * source.w) / 2, offset, shape);
+      }
+    }
+  }
+  return result;
 }
 
 //============================================
@@ -206,13 +278,8 @@ export function segment_or_polyline_clears(
 // Sample a candidate edge curve into a polyline of CURVE_SAMPLES+1 points by
 // evaluating the cubic at evenly spaced t in [0, 1]. This polyline is the
 // corridor tested for clearance -- the actual routed curve, not the chord.
-function sample_curve(
-  from_box: NodeBox,
-  to_box: NodeBox,
-  shape: ThemeShape,
-  curvature: number,
-): Point[] {
-  const geometry = edge_path(from_box, to_box, shape, curvature);
+function sample_curve(edge: RouteEdge, shape: ThemeShape, curvature: number): Point[] {
+  const geometry = edge_path(edge.from_box, edge.to_box, shape, curvature, edge.departure);
   const cubic = geometry.cubic;
   const points: Point[] = [];
   for (let i = 0; i <= CURVE_SAMPLES; i += 1) {
@@ -355,7 +422,7 @@ function route_one_edge(
   for (const sign of signs) {
     for (const offset of CANDIDATE_OFFSETS_PX) {
       const candidate = curvature_for_offset(offset, length, sign);
-      const curve = sample_curve(edge.from_box, edge.to_box, shape, candidate);
+      const curve = sample_curve(edge, shape, candidate);
       // first clearing candidate wins: ascending offsets => smallest bulge
       if (curve_clears_all(curve, obstacles)) {
         return candidate;
@@ -408,7 +475,7 @@ export function compute_route_curvatures(
     // build the straight corridor (sample the actual base curve so an already-
     // bowed fan is tested as drawn) and keep base if it already clears every
     // obstacle
-    const base_curve = sample_curve(edge.from_box, edge.to_box, shape, base);
+    const base_curve = sample_curve(edge, shape, base);
     if (curve_clears_all(base_curve, obstacles)) {
       result.set(edge.id, base);
       continue;

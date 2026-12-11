@@ -9,6 +9,7 @@
 import { label_box, wrap_verb_label } from "./label_wrap";
 import type { LayoutNode, LayoutResult } from "./layout_graph";
 import { concept_key } from "./types";
+import { compute_depths } from "./graph_depth";
 import type { ConceptKey, Triple } from "./types";
 
 interface PlacementNode {
@@ -217,6 +218,59 @@ function assign_angles(
     assign_angles(child, tree, cursor, child_end);
     cursor = child_end;
   }
+}
+
+// A BFS tree does not know that two branches may share a concept farther
+// out. Try exchanging entire sibling subtrees to shorten those extra links
+// before any expensive routing. Angles wrap across the start of the circle.
+function shorten_cross_links(
+  hub: ConceptKey,
+  tree: Map<ConceptKey, PlacementNode>,
+  adjacency: Map<ConceptKey, ConceptKey[]>,
+): boolean {
+  const links: [PlacementNode, PlacementNode][] = [];
+  for (const [key, targets] of adjacency) {
+    const a = tree.get(key)!;
+    for (const target of targets) {
+      if (key >= target) continue;
+      const b = tree.get(target)!;
+      if (!a.children.includes(target) && !b.children.includes(key)) links.push([a, b]);
+    }
+  }
+  if (!links.length) return false;
+  function cost(): number {
+    assign_angles(hub, tree, 0, 2 * Math.PI);
+    let total = 0;
+    for (const [a, b] of links) {
+      // Squared chord length on concentric depth rings, omitting the
+      // constant terms because a swap leaves both depths unchanged.
+      total += a.depth * b.depth * (1 - Math.cos(a.angle - b.angle));
+    }
+    return total;
+  }
+  const initial = cost();
+  let best = initial;
+  for (let pass = 0; pass < 4; pass++) {
+    const before = best;
+    for (const { children } of tree.values()) {
+      for (let i = 0; i < children.length; i++) {
+        for (let j = i + 1; j < children.length; j++) {
+          const left = children[i]!,
+            right = children[j]!;
+          children[i] = right;
+          children[j] = left;
+          const trial = cost();
+          if (trial < best - 1e-8) best = trial;
+          else {
+            children[i] = left;
+            children[j] = right;
+          }
+        }
+      }
+    }
+    if (best === before) break;
+  }
+  return best < initial;
 }
 
 function edge_label_boxes(triples: Triple[]): Map<string, { width: number; height: number }> {
@@ -510,21 +564,35 @@ export function centered_layouts(
     { x_scale: 1.12, y_scale: 0.82 },
   ];
   const layouts: LayoutResult[] = [];
-  for (const start of [-Math.PI / 2, -Math.PI / 4, 0]) {
-    assign_angles(hub, tree, start, start + Math.PI * 2);
-    const first_radius = first_ring_radius(tree, sized_nodes, labels);
-    for (const { x_scale, y_scale } of candidates) {
-      const positions = positions_for_tree(
-        tree,
-        sized_nodes,
-        labels,
-        first_radius,
-        x_scale,
-        y_scale,
-      );
-      relax_overlaps(positions, tree, sized_nodes);
-      layouts.push(materialize_layout(positions, sized_nodes));
+  function add_orientations(root: ConceptKey, placement: Map<ConceptKey, PlacementNode>): void {
+    for (const start of [-Math.PI / 2, -Math.PI / 4, 0]) {
+      assign_angles(root, placement, start, start + Math.PI * 2);
+      const first_radius = first_ring_radius(placement, sized_nodes, labels);
+      for (const { x_scale, y_scale } of candidates) {
+        const positions = positions_for_tree(
+          placement,
+          sized_nodes,
+          labels,
+          first_radius,
+          x_scale,
+          y_scale,
+        );
+        relax_overlaps(positions, placement, sized_nodes);
+        layouts.push(materialize_layout(positions, sized_nodes));
+      }
     }
+  }
+  add_orientations(hub, tree);
+  if (shorten_cross_links(hub, tree, adjacency)) add_orientations(hub, tree);
+  // The concept introducing the paper can differ from the graph centre.
+  // A second tree rooted there puts the main branches in different sectors.
+  const origins = compute_depths(triples).origin_keys;
+  const [origin] = origins;
+  if (origins.size === 1 && origin !== undefined && origin !== hub && adjacency.has(origin)) {
+    const rooted = make_bfs_tree(origin, adjacency);
+    count_leaves(origin, rooted);
+    shorten_cross_links(origin, rooted, adjacency);
+    add_orientations(origin, rooted);
   }
   return layouts;
 }

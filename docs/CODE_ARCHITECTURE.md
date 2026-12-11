@@ -148,18 +148,30 @@ interface. It can start the regular preview or use a running one. For each reque
 [devel/render_concept_map.mjs](../devel/render_concept_map.mjs) drives the editor in
 headless Chromium and returns SVG or PDF bytes. Letter mode disables document storage.
 [src/letter_layout.ts](../src/letter_layout.ts) compares arrangements and checks routed
-arrows and labels. Each method stops after finding six conflict-free candidates with
+arrows and labels. The canvas and the scorer share the same edge geometry.
+[src/edge_routing.ts](../src/edge_routing.ts) orders crowded side exits by bearing.
+The score penalizes routes through another arrow's reserved stem or tip, including
+arrows that share a bubble.
+
+[src/centered_layout.ts](../src/centered_layout.ts) keeps the original breadth-first
+tree and tries swapping sibling branches to shorten connections between them. It also
+tries a tree rooted at the sole origin when that differs from the graph center.
+Both center-out and spring layouts use these seeds. Each method stops after finding
+ten conflict-free candidates with
 readable type. This bounds the work on clear maps, but a later candidate could score higher.
 
-Only the winner enters simulated annealing. A seeded shuffle visits bubbles in turn.
+Simulated annealing starts with the highest-scoring layout. If crossings remain,
+a finalist with fewer crossings can also enter. Below the 7 pt target, the largest
+type available without more crossings gets a trial too. A seeded shuffle visits
+bubbles in turn.
 Early moves can swap neighbors to untangle branches. As the temperature falls, shifts
 get smaller and the search becomes less likely to accept a lower score. Each sweep
 restarts from the best printable layout. The trial budget falls for large graphs
 because routing checks compare pairs of arrows.
 
 The search reapplies spacing and checks the routed paths at print scale. It counts each
-crossing pair once, excluding arrows with a shared endpoint. A trial can replace the
-winner only if it scores higher, preserves type size and spacing fitness, and adds no
+crossing pair once, excluding arrows with a shared endpoint. Within a run, a trial replaces
+the best layout only if it scores higher, preserves type size and spacing fitness, and adds no
 crossing pairs or conflicts to the totals.
 See the [export guide](USAGE.md#render-csv-over-http)
 for page sizing, spacing limits and recovery.

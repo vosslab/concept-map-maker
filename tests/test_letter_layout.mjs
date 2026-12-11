@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { renderable_edges } from "../src/edge_routing.ts";
 import { label_box, wrap_verb_label } from "../src/label_wrap.ts";
 import { compute_label_positions } from "../src/label_layout.ts";
 import { letter_curvatures, sample_cubic } from "../src/letter_routes.ts";
@@ -205,5 +206,39 @@ test("reciprocal print arrows bow apart and leave room for the stem and marker u
         );
       }
     }
+  }
+});
+
+test("crowded branches fan out on both flanks while downward arrows stay underneath", () => {
+  const hub = { x: 0, y: 0, w: 132, h: 52 };
+  const boxes = new Map([["hub", hub]]);
+  // Scramble the rows to distinguish sorting by angle from CSV order.
+  const triples = [-290, 410, -50, -540, 50, 540, -410, 290].map((x) => {
+    const to = String(x);
+    boxes.set(to, { x, y: 120, w: 60, h: 32 });
+    return { id: to, from: "hub", verb: "includes", to };
+  });
+  const edges = renderable_edges(triples, boxes, "rounded");
+  const paths = new Map(edges.map((edge) => [edge.to_box.x, sample_cubic(edge, "rounded", 0)]));
+  for (const side of [-1, 1]) {
+    const exits = [540, 410, 290].map((x) => paths.get(side * x)[0]);
+    for (const point of exits) assert.equal(point.x, (side * hub.w) / 2);
+    assert.ok(exits[0].y < 0 && exits[1].y === 0 && exits[2].y > 0);
+    assert.equal(paths.get(side * 50)[0].y, hub.h / 2);
+  }
+});
+
+test("well-separated arrows keep their natural direction on a capsule", () => {
+  const hub = { x: 0, y: 0, w: 120, h: 40 };
+  const boxes = new Map([
+    ["hub", hub],
+    ["above", { x: 240, y: -100, w: 60, h: 32 }],
+    ["below", { x: 240, y: 100, w: 60, h: 32 }],
+  ]);
+  const triples = ["above", "below"].map((to) => ({ id: to, from: "hub", verb: "includes", to }));
+  for (const edge of renderable_edges(triples, boxes, "capsule")) {
+    const [start] = sample_cubic(edge, "capsule", 0);
+    assert.ok(Math.abs(start.x * edge.to_box.y - start.y * edge.to_box.x) < 1e-8);
+    assert.ok(Math.abs(Math.hypot(start.x - 40, start.y) - 20) < 1e-8);
   }
 });

@@ -26,7 +26,7 @@ Use **Undo** to compare with your starting point.
 
 | Button | What it does |
 | --- | --- |
-| Best fit | Compares the three arrangements below and refines the winner. |
+| Best fit | Compares the three arrangements below and refines up to three finalists. |
 | Layered | Lines up concepts in rows or columns. |
 | Center out | Groups branches around a central concept. |
 | Spring | Pulls connected bubbles together and spreads out crowded ones. |
@@ -93,7 +93,9 @@ Adding palettes can change that selection when you render an older CSV again.
 
 Concept Map Maker compares three ways to arrange the same connections. A layered map follows
 the arrows across or down the page. A center-out map groups branches around a central concept.
-A spring layout draws related concepts together and pushes crowded neighbors apart.
+When branches share connections, the app also tries moving those branches closer together.
+If there is one starting concept, it gets a turn in the center. A spring layout draws
+related concepts together and pushes crowded neighbors apart.
 
 Each arrangement reserves at least 8 points between bubble boxes at print scale. Connected
 bubbles also need space for the wrapped phrase, a visible line at its start and the arrowhead.
@@ -104,8 +106,14 @@ If any finalist can print the connecting words at 6 points or larger, smaller ty
 If all finalists need smaller type, the PDF uses smaller type. If no layout can maintain
 the minimum bubble spacing, rendering fails and the API returns a JSON error.
 
-Letter export then tries small shifts and swaps between nearby bubbles in the winning
-layout. It keeps a change only if the score improves without shrinking the type,
+Arrows aimed toward the same side of a bubble can crowd together. The app spreads
+their starting points along that side when there is room. It also checks whether a
+line runs over the start or arrowhead of another connection.
+
+Letter export tries small shifts and nearby swaps in the leading layout. If arrows
+still cross, it also tries the finalist with the fewest crossings. If the connecting
+words are small, it tries a larger-print alternative with no extra crossings. Within
+each layout it keeps a change only if the score improves without shrinking the type,
 lowering the spacing score or increasing the number of conflicts or crossing arrow pairs.
 The same CSV and theme produce the same sequence of moves. This step runs automatically
 and leaves the editor layout alone.

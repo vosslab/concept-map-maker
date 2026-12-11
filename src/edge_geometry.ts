@@ -6,6 +6,7 @@
 // along the curve, draws valid self-loop arcs, and assigns curvature so
 // bidirectional pairs bow apart and duplicate same-direction edges fan out.
 
+import { SHAPE_REGISTRY } from "./themes";
 import type { ThemeShape } from "./types.ts";
 import { wrap_verb_label, label_box, LABEL_CLEAR_MARGIN_PX, LABEL_LINE_H_PX } from "./label_wrap";
 
@@ -138,12 +139,12 @@ function ray_circle_hit(
 // clip to the rect, then if the exit point lands in a corner quadrant, pull it
 // onto the corner arc. corner radius is clamped to half the smaller side so it
 // never inverts the box.
-function clip_rounded(box: NodeBox, dir_x: number, dir_y: number): Point {
+function clip_rounded(box: NodeBox, dir_x: number, dir_y: number, corner: number): Point {
   const rect_point = clip_rect(box, dir_x, dir_y);
   const half_w = box.w / 2;
   const half_h = box.h / 2;
   // corner radius: a fixed size, clamped so it never exceeds either half-extent
-  const radius = Math.min(12, half_w, half_h);
+  const radius = Math.min(corner, half_w, half_h);
   // local coordinates of the rect exit point relative to the box center
   const local_x = rect_point.x - box.x;
   const local_y = rect_point.y - box.y;
@@ -176,10 +177,42 @@ export function clip_boundary(
   if (shape === "oval") {
     return clip_oval(box, dir_x, dir_y);
   }
-  if (shape === "rounded") {
-    return clip_rounded(box, dir_x, dir_y);
+  if (shape === "rounded" || shape === "capsule") {
+    return clip_rounded(
+      box,
+      dir_x,
+      dir_y,
+      shape === "capsule" ? box.h / 2 : SHAPE_REGISTRY.rounded.corner_radius,
+    );
   }
   return clip_rect(box, dir_x, dir_y);
+}
+
+// The canvas and the print scorer use the same SVG marker dimensions.
+export const EDGE_WIDTH = 1.5;
+export const MARKER_SIZE = 7;
+export const MARKER_REF_X = 9;
+
+// The SVG marker has a 10-unit base and its anchor is 9 units in front
+// of the base. At a grazing angle a corner can disappear under the target.
+// Check the two corners against the actual silhouette, including capsules.
+export function marker_obscured(path: Point[], target: NodeBox, shape: ThemeShape): boolean {
+  const tip = path[path.length - 1]!;
+  const back = path[path.length - 2]!;
+  const dx = back.x - tip.x;
+  const dy = back.y - tip.y;
+  const unit = (MARKER_SIZE * EDGE_WIDTH) / 10 / (Math.hypot(dx, dy) || 1);
+  for (const side of [-5, 5]) {
+    const x = tip.x + unit * (MARKER_REF_X * dx - side * dy);
+    const y = tip.y + unit * (MARKER_REF_X * dy + side * dx);
+    const boundary = clip_boundary(target, x - target.x, y - target.y, shape);
+    if (
+      Math.hypot(x - target.x, y - target.y) <
+      Math.hypot(boundary.x - target.x, boundary.y - target.y)
+    )
+      return true;
+  }
+  return false;
 }
 
 //============================================
@@ -198,13 +231,17 @@ export function edge_path(
   to_box: NodeBox,
   shape: ThemeShape,
   curvature: number,
+  departure?: Point,
 ): EdgeGeometry {
   // direction from source center to target center
   const dir_x = to_box.x - from_box.x;
   const dir_y = to_box.y - from_box.y;
-  // clip each endpoint to its own box boundary (rays point at each other)
-  const start = clip_boundary(from_box, dir_x, dir_y, shape);
-  const end = clip_boundary(to_box, -dir_x, -dir_y, shape);
+  // A shared source can have a reserved exit on its flank. Aim the
+  // arrowhead from that actual exit so a straight link stays straight.
+  const start = departure ?? clip_boundary(from_box, dir_x, dir_y, shape);
+  const end = departure
+    ? clip_boundary(to_box, start.x - to_box.x, start.y - to_box.y, shape)
+    : clip_boundary(to_box, -dir_x, -dir_y, shape);
   // segment vector between the two clipped endpoints
   const seg_x = end.x - start.x;
   const seg_y = end.y - start.y;

@@ -5,15 +5,14 @@
 // for bubbles, relationship labels, and routes; only then do we judge its
 // physical print scale and drawing quality.
 
-import type { Point } from "./edge_geometry";
-import { segment_or_polyline_clears } from "./edge_routing";
+import { marker_obscured, type Point } from "./edge_geometry";
+import { renderable_edges, segment_or_polyline_clears } from "./edge_routing";
 import { compute_letter_routes, letter_curvatures } from "./letter_routes";
 import { LABEL_CORRIDOR_PX, print_geometry } from "./letter_labels";
 import { MIN_BUBBLE_GAP_PT, points_per_unit, space_layout } from "./letter_spacing";
 import { centered_layouts } from "./centered_layout";
 import { LETTER_CONTENT_PX, LETTER_LAYOUT_PADDING_PX } from "./letter_page";
 import { compute_label_positions, route_center } from "./label_layout";
-import type { LabelEdgeInput } from "./label_layout";
 import { compute_layout } from "./layout_graph";
 import type { LayoutDirection, LayoutNode, LayoutResult } from "./layout_graph";
 import { LABEL_CLEAR_MARGIN_PX, LABEL_LINE_H_PX, label_box, wrap_verb_label } from "./label_wrap";
@@ -254,7 +253,7 @@ function segments_cross(a: Point, b: Point, c: Point, d: Point): boolean {
 }
 
 // A curved arrow can cross a neighbor even if the center-to-center chords
-// miss. Count the pair once, ignoring arrows that share an endpoint.
+// miss. Count the pair once even when two curves meet more than once.
 function paths_cross(first: Point[], second: Point[]): boolean {
   for (let i = 1; i < first.length; i++) {
     const a = first[i - 1]!;
@@ -308,15 +307,7 @@ export function spacing_fitness(layout: LayoutResult): number {
 function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeShape): Finalist {
   const { layout } = option;
   const nodes = [...layout.nodes.values()];
-  const edges: LabelEdgeInput[] = [];
-  for (const { from, to, verb, id } of triples) {
-    const from_key = concept_key(from);
-    const to_key = concept_key(to);
-    const from_box = layout.nodes.get(from_key);
-    const to_box = layout.nodes.get(to_key);
-    if (from_box === undefined || to_box === undefined || verb.trim() === "") continue;
-    edges.push({ id, from_key, to_key, from_box, to_box, verb, is_self_loop: from_key === to_key });
-  }
+  const edges = renderable_edges(triples, layout.nodes, shape);
   const curvatures = letter_curvatures(edges, layout.nodes, shape);
   const routes = compute_letter_routes(edges, layout.nodes, shape, curvatures);
   const positions = compute_label_positions(edges, nodes, shape, curvatures, routes, true);
@@ -342,6 +333,7 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
   for (const [index, edge] of edges.entries()) {
     if (edge.is_self_loop) continue;
     const first = paths.get(edge.id)!;
+    if (marker_obscured(first, edge.to_box, shape)) penalty += 4 * CROSSING_COST;
     for (const node of nodes) {
       if (
         node !== edge.from_box &&
@@ -350,16 +342,27 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
       )
         conflicts++;
     }
+    // A shaft passing over a neighboring tip or stem can make two
+    // distinct arrows look like one, even at a shared bubble. Reuse the
+    // same two end reservations per edge that keep labels off the tips.
+    for (const [i, end] of reservations.entries()) {
+      if (Math.floor(i / 2) === index) continue;
+      if (!segment_or_polyline_clears(first, end, 2)) penalty += CROSSING_COST;
+    }
     for (const other of edges.slice(index + 1)) {
-      if (other.is_self_loop || edge.from_key === other.from_key || edge.to_key === other.to_key)
-        continue;
+      if (other.is_self_loop) continue;
       const second = paths.get(other.id)!;
-      if (
-        edge.from_key !== other.to_key &&
-        edge.to_key !== other.from_key &&
-        paths_cross(first, second)
-      )
-        crossings++;
+      if (paths_cross(first, second)) {
+        // The graph crossing count excludes pairs with a common node.
+        // Their clipped paths should still never braid outside that node.
+        const incident =
+          edge.from_key === other.from_key ||
+          edge.to_key === other.to_key ||
+          edge.from_key === other.to_key ||
+          edge.to_key === other.from_key;
+        if (incident) penalty += 4 * CROSSING_COST;
+        else crossings++;
+      }
       if (edge.from_key !== other.to_key || edge.to_key !== other.from_key) continue;
       // A detour can push reciprocal arrows back into the same lane.
       const a = route_center(first);
@@ -407,7 +410,7 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
   const actual = spacing_fitness({ ...layout, width: right - left, height: bottom - top });
   return {
     ...option,
-    score: option.score - (penalty + spacing_fitness(layout) - actual),
+    score: option.score - (penalty + spacing_fitness(layout) - actual) - crossings * CROSSING_COST,
     verb_pt,
     conflicts,
     crossings,
@@ -558,7 +561,7 @@ function refine_layout(start: Finalist, triples: Triple[], shape: ThemeShape): F
     if (next.spacing >= start.spacing && next.score > best.score) best = next;
     // Start with enough energy to cross a small spacing penalty and cool
     // toward greedy moves as the steps shrink.
-    const delta = next.score - current.score + CROSSING_COST * (current.crossings - next.crossings);
+    const delta = next.score - current.score;
     if (delta >= 0 || random() < Math.exp(delta / (40 * heat))) current = next;
   }
   return best;
@@ -594,7 +597,7 @@ export function letter_candidates(
         continue;
       }
       finalists.push(finalist);
-      if (!finalist.conflicts && ++count === 6) break;
+      if (!finalist.conflicts && ++count === 10) break;
     }
   }
   compare("layered", layered);
@@ -609,7 +612,26 @@ export function letter_candidates(
   const ranked = eligible
     .filter((option) => option.conflicts === fewest)
     .sort((a, b) => b.score - a.score);
-  if (ranked[0]) ranked[0] = refine_layout(ranked[0], triples, shape);
+  // Small shifts rarely change the overall structure. If the leader still
+  // has crossings or small type, refine a challenger for each weakness.
+  if (!ranked[0]) return ranked;
+  const best = refine_layout(ranked[0], triples, shape);
+  ranked[0] = best;
+  let clearest = 0;
+  let largest = 0;
+  for (const [index, option] of ranked.entries()) {
+    if (option.crossings < ranked[clearest]!.crossings) clearest = index;
+    if (
+      best.verb_pt < MIN_VERB_PRINT_PT &&
+      option.crossings <= best.crossings &&
+      option.verb_pt > ranked[largest]!.verb_pt
+    )
+      largest = index;
+  }
+  for (const index of new Set([clearest, largest])) {
+    if (index) ranked[index] = refine_layout(ranked[index]!, triples, shape);
+  }
+  ranked.sort((a, b) => a.conflicts - b.conflicts || b.score - a.score);
   return ranked;
 }
 

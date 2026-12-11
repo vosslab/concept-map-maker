@@ -20,7 +20,7 @@ import type { AppState } from "./app_state";
 import type { Triple, ThemeShape } from "./types";
 import { concept_key } from "./types";
 import type { NodeBox, EdgeGeometry, Point } from "./edge_geometry";
-import { edge_path, self_loop_path } from "./edge_geometry";
+import { EDGE_WIDTH, edge_path, self_loop_path } from "./edge_geometry";
 import { map_is_dark } from "./ui_theme";
 import { wrap_verb_label, LABEL_LINE_H_PX, LABEL_FONT_SIZE_PX } from "./label_wrap";
 
@@ -45,7 +45,6 @@ const EDGE_COLOR_DARK = "#9a9a9a";
 const EDGE_ACCENT_COLOR_DARK = "#5aabff";
 
 // Stroke widths: edges are thin normally and thicken slightly when highlighted.
-const EDGE_WIDTH = 1.5;
 const EDGE_HIGHLIGHT_WIDTH = 2.5;
 
 // Verb label typography. The web-safe stack matches the layout width estimate
@@ -75,6 +74,7 @@ export interface ConceptEdgeProps {
   state: AppState;
   triple: Triple;
   curvature: number;
+  departure?: Point;
   routed_path?: readonly Point[] | undefined;
   from_box: NodeBox;
   to_box: NodeBox;
@@ -105,7 +105,7 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
     if (is_self_loop()) {
       return self_loop_path(props.from_box, shape());
     }
-    return edge_path(props.from_box, props.to_box, shape(), props.curvature);
+    return edge_path(props.from_box, props.to_box, shape(), props.curvature, props.departure);
   };
 
   const path_data = (): string => {

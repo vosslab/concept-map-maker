@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import {
   edge_path,
+  marker_obscured,
   self_loop_path,
   assign_curvatures,
   place_edge_label,
@@ -284,4 +285,11 @@ test("duplicates within a bidirectional direction share one sign", () => {
   // both a->b duplicates bow the same way, opposite the b->a edge
   assert.equal(Math.sign(curvatures.get("e1")), Math.sign(curvatures.get("e2")));
   assert.equal(Math.sign(curvatures.get("e1")), -Math.sign(curvatures.get("e3")));
+});
+
+test("an arrow arriving nearly tangent to a flat edge loses one corner of the marker", () => {
+  const box = { x: 0, y: 0, w: 120, h: 40 };
+  const tip = { x: 0, y: -20 };
+  assert.equal(marker_obscured([{ x: -40, y: -23 }, tip], box, "rounded"), true);
+  assert.equal(marker_obscured([{ x: 0, y: -60 }, tip], box, "rounded"), false);
 });

@@ -4,6 +4,13 @@
 
 ### Additions and New Features
 
+- Spread crowded outgoing arrows along the sides of a bubble in the editor and
+  exports. Clip stems and arrowheads against the rendered rounded and capsule shapes.
+  Test both crowded branches and naturally separated arrows.
+- Try different branch orders and centers before refining up to three finalists.
+  Score routed crossings and lines that obscure another arrow's stem or tip.
+  Crossing pairs without a shared endpoint fell from 126 to 26 across 24 BIOL 301 maps.
+
 - Add layout buttons to the map pane. Students can compare arrangements, refine their
   own positions, reset the map and undo layout changes. Save positions and wrapped
   labels in the project without changing the connections.

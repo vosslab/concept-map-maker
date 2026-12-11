@@ -21,6 +21,7 @@
 // Pure: zero DOM or Solid imports. Imports only from the geometry and label
 // sizing modules.
 
+import type { RouteEdge } from "./edge_routing";
 import { print_geometry, clarify_labels } from "./letter_labels";
 import type { ThemeShape } from "./types.ts";
 import type { CubicControlPoints, NodeBox, Point, EdgeGeometry } from "./edge_geometry";
@@ -32,14 +33,8 @@ import { wrap_verb_label, label_box, LABEL_CLEAR_MARGIN_PX } from "./label_wrap"
 // use from_box only); verb is wrapped and sized; is_self_loop selects the arc.
 // from_key/to_key identify the endpoint concepts so edges that connect the same
 // unordered pair (including reciprocals and duplicates) group into one lane set.
-export interface LabelEdgeInput {
-  id: string;
-  from_box: NodeBox;
-  to_box: NodeBox;
+export interface LabelEdgeInput extends RouteEdge {
   verb: string;
-  is_self_loop: boolean;
-  from_key: string;
-  to_key: string;
 }
 
 // Perpendicular spacing (px) between adjacent lanes in a co-located group. A
@@ -415,7 +410,7 @@ function edge_geometry_for(
   }
   const geometry = edge.is_self_loop
     ? self_loop_path(edge.from_box, shape)
-    : edge_path(edge.from_box, edge.to_box, shape, curvature);
+    : edge_path(edge.from_box, edge.to_box, shape, curvature, edge.departure);
   return geometry;
 }
 

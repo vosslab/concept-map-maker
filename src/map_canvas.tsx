@@ -21,14 +21,11 @@ import { For, createMemo, createSignal, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
-import type { ConceptKey, Triple } from "./types";
-import { concept_key } from "./types";
-import type { NodeBox, EdgeTriple, Point } from "./edge_geometry";
-import { assign_curvatures } from "./edge_geometry";
-import type { RouteEdge } from "./edge_routing";
-import { compute_route_curvatures } from "./edge_routing";
+import type { ConceptKey } from "./types";
+import type { NodeBox, Point } from "./edge_geometry";
+import { assign_curvatures, MARKER_REF_X, MARKER_SIZE } from "./edge_geometry";
+import { compute_route_curvatures, renderable_edges } from "./edge_routing";
 import { compute_letter_routes, letter_curvatures } from "./letter_routes";
-import type { LabelEdgeInput } from "./label_layout";
 import { compute_label_positions } from "./label_layout";
 import { effective_extent, MAP_PADDING } from "./map_bounds";
 import { ConceptEdge, ARROW_MARKER_ID, ARROW_HIGHLIGHT_MARKER_ID } from "./concept_edge";
@@ -66,45 +63,6 @@ export interface MapCanvasProps {
   letter_layout?: boolean;
   node_slot?: (key: ConceptKey, box: () => NodeBox) => JSX.Element;
   svg_ref?: (el: SVGSVGElement) => void;
-}
-
-//============================================
-// renderable_edges
-//============================================
-// Filter the document triples to the complete ones whose BOTH endpoints have a
-// resolved box, and attach the from/to boxes. Partial rows (missing field) and
-// triples touching an unplaced concept are dropped here, matching the layout's
-// complete-row rule. Returns rows plus their endpoint keys so curvature can be
-// assigned over exactly the rendered set.
-interface RenderableEdge {
-  triple: Triple;
-  from_key: ConceptKey;
-  to_key: ConceptKey;
-  from_box: NodeBox;
-  to_box: NodeBox;
-}
-
-function renderable_edges(triples: Triple[], boxes: Map<ConceptKey, NodeBox>): RenderableEdge[] {
-  const result: RenderableEdge[] = [];
-  for (const triple of triples) {
-    // a row contributes only when from, verb, and to are all non-blank
-    const has_from = triple.from.trim().length > 0;
-    const has_verb = triple.verb.trim().length > 0;
-    const has_to = triple.to.trim().length > 0;
-    if (!has_from || !has_verb || !has_to) {
-      continue;
-    }
-    const from_key = concept_key(triple.from);
-    const to_key = concept_key(triple.to);
-    const from_box = boxes.get(from_key);
-    const to_box = boxes.get(to_key);
-    // skip any triple whose endpoints are not both placed
-    if (from_box === undefined || to_box === undefined) {
-      continue;
-    }
-    result.push({ triple, from_key, to_key, from_box, to_box });
-  }
-  return result;
 }
 
 //============================================
@@ -192,28 +150,9 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
 
   // curvature per rendered triple, assigned over exactly the drawn edge set so
   // bidirectional pairs bow apart and duplicates fan out
-  const edges = createMemo(() => renderable_edges(props.state.doc.triples, node_boxes()));
-  // base curvature per rendered edge: assign_curvatures encodes the
-  // bidirectional/duplicate fanning relationship over exactly the drawn set
-  const base_curvatures = (): Map<string, number> => {
-    const rows: EdgeTriple[] = edges().map((edge) => ({
-      id: edge.triple.id,
-      from_key: edge.from_key,
-      to_key: edge.to_key,
-    }));
-    return assign_curvatures(rows);
-  };
-  // per-edge inputs for the post-dagre routing pass, built from the rendered
-  // edge set in stable order; is_self_loop drives the router's skip rule
-  const route_inputs = (): RouteEdge[] =>
-    edges().map((edge) => ({
-      id: edge.triple.id,
-      from_key: edge.from_key,
-      to_key: edge.to_key,
-      from_box: edge.from_box,
-      to_box: edge.to_box,
-      is_self_loop: edge.from_key === edge.to_key,
-    }));
+  const edges = createMemo(() =>
+    renderable_edges(props.state.doc.triples, node_boxes(), props.state.doc.theme.shape),
+  );
   // effective curvature per edge: the routing layer takes the base curvatures and
   // bulges any bypass edge AROUND an intervening node. This single map feeds BOTH
   // the drawn edge curvature and the label placement pass, so a routed edge bows
@@ -221,12 +160,12 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // drag re-runs routing and re-places labels in step (override-aware).
   const curvatures = createMemo((): Map<string, number> =>
     props.letter_layout
-      ? letter_curvatures(route_inputs(), node_boxes(), props.state.doc.theme.shape)
+      ? letter_curvatures(edges(), node_boxes(), props.state.doc.theme.shape)
       : compute_route_curvatures(
-          route_inputs(),
+          edges(),
           node_boxes(),
           props.state.doc.theme.shape,
-          base_curvatures(),
+          assign_curvatures(edges()),
         ),
   );
 
@@ -234,26 +173,8 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
     if (!props.letter_layout) {
       return undefined;
     }
-    return compute_letter_routes(
-      route_inputs(),
-      node_boxes(),
-      props.state.doc.theme.shape,
-      curvatures(),
-    );
+    return compute_letter_routes(edges(), node_boxes(), props.state.doc.theme.shape, curvatures());
   });
-
-  // minimal per-edge inputs for the centralized label placement pass, built from
-  // the rendered edge set in stable array order (the placement priority order).
-  const edge_inputs = (): LabelEdgeInput[] =>
-    edges().map((edge) => ({
-      id: edge.triple.id,
-      from_box: edge.from_box,
-      to_box: edge.to_box,
-      verb: edge.triple.verb,
-      is_self_loop: edge.from_key === edge.to_key,
-      from_key: edge.from_key,
-      to_key: edge.to_key,
-    }));
 
   // resolved label anchor per edge id, computed in ONE pass over the whole edge
   // set so labels avoid both node bubbles and each other. Reactive: reads the
@@ -261,7 +182,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // pass and every label re-places (override-aware).
   const label_positions = createMemo((): Map<string, Point> =>
     compute_label_positions(
-      edge_inputs(),
+      edges(),
       node_box_list(),
       props.state.doc.theme.shape,
       curvatures(),
@@ -384,10 +305,10 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
         <marker
           id={ARROW_MARKER_ID}
           viewBox="0 0 10 10"
-          refX={9}
+          refX={MARKER_REF_X}
           refY={5}
-          markerWidth={7}
-          markerHeight={7}
+          markerWidth={MARKER_SIZE}
+          markerHeight={MARKER_SIZE}
           orient="auto-start-reverse"
         >
           <path d="M 0 0 L 10 5 L 0 10 z" fill={arrow_fill()} />
@@ -395,10 +316,10 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
         <marker
           id={ARROW_HIGHLIGHT_MARKER_ID}
           viewBox="0 0 10 10"
-          refX={9}
+          refX={MARKER_REF_X}
           refY={5}
-          markerWidth={7}
-          markerHeight={7}
+          markerWidth={MARKER_SIZE}
+          markerHeight={MARKER_SIZE}
           orient="auto-start-reverse"
         >
           <path d="M 0 0 L 10 5 L 0 10 z" fill={arrow_highlight_fill()} />
@@ -415,6 +336,7 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
               state={props.state}
               triple={edge().triple}
               curvature={curvatures().get(edge().triple.id) ?? 0}
+              departure={edge().departure}
               routed_path={letter_routes()?.get(edge().triple.id)}
               from_box={edge().from_box}
               to_box={edge().to_box}
