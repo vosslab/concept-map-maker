@@ -17,6 +17,11 @@ const CURRENT_VERSION = 1;
 // Default theme applied to brand-new documents.
 const DEFAULT_THEME: Theme = { shape: "rounded", palette: "earth" };
 
+// Concept labels can normalize to any string, including object property names.
+export function empty_overrides(): CmapDocument["overrides"] {
+  return Object.create(null) as CmapDocument["overrides"];
+}
+
 //============================================
 // empty_document
 //============================================
@@ -27,7 +32,7 @@ export function empty_document(): CmapDocument {
     version: CURRENT_VERSION,
     title: "Untitled concept map",
     triples: [],
-    overrides: {},
+    overrides: empty_overrides(),
     theme: { shape: DEFAULT_THEME.shape, palette: DEFAULT_THEME.palette },
   };
   return doc;
@@ -71,13 +76,30 @@ function require_array(value: unknown, label: string): unknown[] {
 
 function validate_triple(raw: unknown, index: number): Triple {
   const obj = require_object(raw, `triples[${index}]`);
+  const id = require_string(obj.id, `triples[${index}].id`);
+  if (id.trim() === "") {
+    throw new Error(`Invalid document: triples[${index}].id must not be blank.`);
+  }
   const triple: Triple = {
-    id: require_string(obj.id, `triples[${index}].id`),
+    id,
     from: require_string(obj.from, `triples[${index}].from`),
     verb: require_string(obj.verb, `triples[${index}].verb`),
     to: require_string(obj.to, `triples[${index}].to`),
   };
   return triple;
+}
+
+function validate_triples(raw: unknown): Triple[] {
+  const raw_triples = require_array(raw, "triples");
+  const seen_ids = new Set<string>();
+  return raw_triples.map((value, index) => {
+    const triple = validate_triple(value, index);
+    if (seen_ids.has(triple.id)) {
+      throw new Error(`Invalid document: triples[${index}].id duplicates an earlier triple ID.`);
+    }
+    seen_ids.add(triple.id);
+    return triple;
+  });
 }
 
 function validate_theme(raw: unknown): Theme {
@@ -98,7 +120,7 @@ function validate_theme(raw: unknown): Theme {
 
 function validate_overrides(raw: unknown): Record<string, Position> {
   const obj = require_object(raw, "overrides");
-  const overrides: Record<string, Position> = {};
+  const overrides = empty_overrides();
   // validate each override entry; keys are concept keys, values are positions
   for (const key of Object.keys(obj)) {
     const entry = require_object(obj[key], `overrides[${key}]`);
@@ -135,7 +157,7 @@ export function prune_overrides(
     }
   }
   // keep only overrides whose key is still referenced by a triple
-  const pruned: Record<string, Position> = {};
+  const pruned = empty_overrides();
   for (const [key, position] of Object.entries(overrides)) {
     if (live_keys.has(key)) {
       pruned[key] = position;
@@ -181,11 +203,7 @@ export function parse_document(json_text: string): CmapDocument {
 
   // step 5: validate each field structurally
   const title = require_string(obj.title, "title");
-  const raw_triples = require_array(obj.triples, "triples");
-  const triples = raw_triples.map(validate_triple);
-  // definitions field is intentionally ignored: the feature was removed.
-  // Old files that contain a "definitions" key are silently accepted; the
-  // field is not read or round-tripped.
+  const triples = validate_triples(obj.triples);
   const overrides = validate_overrides(obj.overrides);
   const theme = validate_theme(obj.theme);
 

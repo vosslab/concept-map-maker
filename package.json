@@ -10,20 +10,23 @@
 		"serve": "./run_web_server.sh",
 		"check": "./check_codebase.sh",
 		"clean": "./devel/clean_build.sh",
-		"format:write": "npx prettier --write '**/*.{ts,tsx,mts,cts,js,mjs,cjs}'",
+		"format:write": "./node_modules/.bin/prettier --write --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .prettierignore.local '**/*.{ts,tsx,mts,cts,js,mjs,cjs}'",
 		"test:playwright": "./run_playwright_tests.sh",
 		"pdf": "node tools/html_to_pdf.mjs"
 	},
 	"dependencies": {
 		"solid-js": ">=2.0.5",
+		"@solidjs/web": ">=2.0.5",
 		"@dagrejs/dagre": ">=3.1.5"
 	},
 	"devDependencies": {
 		"@dagrejs/graphlib": ">=4.1.0",
+		"@solidjs/compiler": ">=2.0.4",
 		"@types/node": ">=26.6.12",
 		"esbuild": ">=0.28.2",
 		"typescript": ">=7.0.2",
-		"globals": ">=17.15.0",
+		"oxlint": ">=1.97.0",
+		"oxlint-tsgolint": ">=7.0.2009",
 		"prettier": ">=3.10.2",
 		"tsx": ">=4.23.15",
 		"@playwright/test": ">=1.66.0",

@@ -4,6 +4,7 @@
 // real map in one click. Pure data -- no Solid or DOM imports.
 
 import type { CmapDocument } from "./types";
+import { empty_overrides } from "./document_codec";
 
 // One entry in the template gallery shown on the empty-state panel.
 export interface TemplateEntry {
@@ -32,7 +33,7 @@ const honeybee_doc: CmapDocument = {
     { id: "t7", from: "Flower", verb: "produces", to: "Nectar" },
     { id: "t8", from: "Hive", verb: "is managed by", to: "Queen bee" },
   ],
-  overrides: {},
+  overrides: empty_overrides(),
   theme: { shape: "rounded", palette: "earth" },
 };
 
@@ -52,7 +53,7 @@ const water_cycle_doc: CmapDocument = {
     { id: "t8", from: "Precipitation", verb: "returns water to", to: "Ocean" },
     { id: "t9", from: "Ocean", verb: "is source of", to: "Water" },
   ],
-  overrides: {},
+  overrides: empty_overrides(),
   theme: { shape: "rounded", palette: "earth" },
 };
 
@@ -72,7 +73,7 @@ const photosynthesis_doc: CmapDocument = {
     { id: "t8", from: "Photosynthesis", verb: "releases", to: "Oxygen" },
     { id: "t9", from: "Glucose", verb: "provides", to: "Energy" },
   ],
-  overrides: {},
+  overrides: empty_overrides(),
   theme: { shape: "rounded", palette: "earth" },
 };
 
