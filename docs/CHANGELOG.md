@@ -22,6 +22,12 @@
   cleanup, and made WebKit checks optional. Updated install, usage, architecture, file-format,
   troubleshooting, and related-project documentation, with permanent tests for changed contracts
   and interactions.
+- Refocused the README on building, checking, and sharing a concept map. Moved local setup,
+  testing, and contributor links to the development guide and corrected the license links.
+- Added an animated WebP concept map demo that holds the finished map for 30 seconds before
+  replaying. Replaced the start screen and Honeybees PNGs with current WebP screenshots and
+  added a Playwright capture command to reproduce the README visuals.
+- Fixed the documented Playwright command on macOS Bash when no test arguments are supplied.
 
 ### Developer Tests and Notes
 

@@ -1,83 +1,56 @@
 # Concept Map Maker
 
-Browser-only tool for students building concept maps: enter triples in a spreadsheet table, get an auto-laid-out SVG map with live rubric validation, drag-to-adjust layout, and one-click PNG/SVG/JSON/CSV export.
+Students build concept maps by entering concepts and relationships in a spreadsheet-style table. The browser editor turns each row into a labeled arrow and checks the assignment rubric as the map grows.
 
-Try it live: [vosslab.github.io/concept-map-maker](https://vosslab.github.io/concept-map-maker/)
+[Open Concept Map Maker](https://vosslab.github.io/concept-map-maker/)
 
-## Overview
+## See the map take shape
 
-Students in life-science courses build concept maps where bubbles hold a 1-3 word concept (noun)
-and directed arrows carry verb phrases ("concept maps --organize--> ideas"). This app runs entirely
-in the browser with no install, no account, and no backend. Students enter rows in a
-spreadsheet-like triples table (This concept | verb phrase | points to this concept); the app
-auto-generates an SVG map using dagre auto-layout, colors bubbles by graph distance from origin
-bubbles, validates the assignment rubric live (30+ unique concepts, a verb phrase on every arrow),
-and saves work automatically in localStorage. Exports include PNG, SVG, JSON, CSV, and print.
-
-The UI includes a two-state light/dark theme toggle; the on-screen concept map adapts to the
-selected theme while SVG/PNG exports remain light. The app is deployed on GitHub Pages and runs
-with no server.
-
-## Screenshots
+The demo builds a chain one row at a time. Bees pollinate flowers, flowers grow on plants, and
+plants need sunlight.
 
 <!-- screenshots:begin (managed by screenshot-docs) -->
-![Dark-mode empty state with example template buttons](docs/screenshots/dark_empty_state.png)
 
-![Dark-mode concept map of the Honeybees example with the triples table](docs/screenshots/dark_concept_map.png)
+![Three rows build a concept map connecting bees, flowers, plants, and sunlight](docs/screenshots/concept_map_build_demo.webp)
+
+The demo holds the finished map for 30 seconds before replaying.
+
+<details>
+<summary>See the start screen and the Honeybees example</summary>
+
+![Start screen with three example maps and the Start blank button](docs/screenshots/dark_empty_state.webp)
+
+![The Honeybees example with its triples table, concept map, and rubric](docs/screenshots/dark_concept_map.webp)
+
+</details>
 <!-- screenshots:end -->
-
-## Documentation
-
-Getting started:
-
-- [docs/INSTALL.md](docs/INSTALL.md) - setup steps, dependencies, and install verification
-- [docs/USAGE.md](docs/USAGE.md) - how to run the app, build maps, save work, and run dev checks
-
-Reference:
-
-- [docs/CODE_ARCHITECTURE.md](docs/CODE_ARCHITECTURE.md) - components, data flow, and build pipeline
-- [docs/FILE_STRUCTURE.md](docs/FILE_STRUCTURE.md) - directory map and where new work goes
-- [docs/FILE_FORMATS.md](docs/FILE_FORMATS.md) - project JSON, triples CSV, paste, and export formats
-- [docs/CHANGELOG.md](docs/CHANGELOG.md) - chronological record of changes grouped by date
-
-Style and testing:
-
-- [docs/REPO_STYLE.md](docs/REPO_STYLE.md) - repo-wide conventions and core principles
-- [docs/TYPESCRIPT_STYLE.md](docs/TYPESCRIPT_STYLE.md) - TypeScript formatting and conventions
-- [docs/PLAYWRIGHT_USAGE.md](docs/PLAYWRIGHT_USAGE.md) - browser-driven Playwright test guide
-- [docs/PYTEST_STYLE.md](docs/PYTEST_STYLE.md) - pytest test-writing rules and failure triage
-- [docs/MARKDOWN_STYLE.md](docs/MARKDOWN_STYLE.md) - Markdown writing rules for this repo
 
 ## Quick start
 
-```bash
-npm ci
-bash build_github_pages.sh
-bash run_web_server.sh
-```
+Open the editor and choose **Start blank**. Enter `Bees`, `pollinate`, and `Flowers` in the first
+row. Tab out of the last cell to see two bubbles connected by an arrow labeled **pollinate**.
+Choose **Honeybees** in the Examples group to explore a larger map.
 
-## Testing
+## Build a larger map
 
-Run the full codebase check (TypeScript, Oxlint, node unit tests):
+- Add rows by hand, paste three columns from a spreadsheet, or import a CSV. Use the same concept
+  label in another row to connect an arrow to the same bubble.
+- Arrange the automatically laid-out map by dragging bubbles or using the **Move concept** controls.
+- Use the rubric panel to check for at least 30 distinct concepts and a verb phrase on each arrow.
 
-```bash
-bash check_codebase.sh
-```
+## Save and share your work
 
-Run browser-driven Playwright tests:
+- Use **Save project** to download a JSON file you can reopen and edit later. Autosave lets you
+  resume in the same browser.
+- Export the map as PNG or SVG to share or submit it, or use **Print** for a paper copy. Image
+  exports use the light palette in either editor theme.
+- Export the triples as CSV if you want to work with the rows in a spreadsheet.
 
-```bash
-bash run_playwright_tests.sh
-```
-
-Run Python hygiene tests (linting, link checks, shebang checks):
-
-```bash
-pytest tests/
-```
+See [docs/USAGE.md](docs/USAGE.md#concept-map-app) for the editor guide and
+[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md) for saving, pasting, and exporting.
 
 ## License
 
-Source code is licensed under the MIT License; see
-`LICENSE.MIT.md`. Non-code content (text, figures) is licensed
-under CC BY 4.0; see `LICENSE.CC-BY-4.0.md`.
+[MIT](LICENSE.MIT) covers the source code. [CC BY 4.0](LICENSE.CC-BY-4.0) covers the text and figures.
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for local setup and contributing.

@@ -14,7 +14,7 @@ USAGE
 }
 
 force_build=0
-playwright_args=()
+playwright_args=(test)
 while (($#)); do
 	case "$1" in
 		-h|--help) usage; exit 0 ;;
@@ -52,10 +52,10 @@ if ((force_build)) || [[ ! -f dist/index.html || ! -f dist/main.js ]]; then
 	bash build_github_pages.sh
 fi
 
-echo "==> ./node_modules/.bin/playwright test ${playwright_args[*]}"
+echo "==> ./node_modules/.bin/playwright ${playwright_args[*]}"
 playwright_exit=0
 set +e
-./node_modules/.bin/playwright test "${playwright_args[@]}"
+./node_modules/.bin/playwright "${playwright_args[@]}"
 playwright_exit=$?
 set -e
 if ((playwright_exit == 0)); then
