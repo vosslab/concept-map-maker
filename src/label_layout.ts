@@ -21,6 +21,7 @@
 // Pure: zero DOM or Solid imports. Imports only from the geometry and label
 // sizing modules.
 
+import { print_geometry, clarify_labels } from "./letter_labels";
 import type { ThemeShape } from "./types.ts";
 import type { CubicControlPoints, NodeBox, Point, EdgeGeometry } from "./edge_geometry";
 import { edge_path, self_loop_path, place_edge_label, label_min_clearance } from "./edge_geometry";
@@ -83,9 +84,15 @@ export function compute_label_positions(
   // start with a copy so the caller's node-box list is never mutated; labels are
   // appended as new obstacles as the pass proceeds
   const obstacles: NodeBox[] = node_boxes.slice();
+  const geometry = prefer_near_curve
+    ? print_geometry(edges, shape, curvatures, routed_paths)
+    : undefined;
+  if (geometry) obstacles.push(...geometry.reservations);
   // group edges that connect the same unordered concept pair so reciprocals and
   // duplicates share one lane set; lone pairs stay groups of size one
-  const groups = group_by_unordered_pair(edges);
+  // Printed reciprocal curves already occupy separate sides, so keep each
+  // phrase on its own curve, independent of the imported triple IDs.
+  const groups = geometry ? edges.map((edge) => [edge]) : group_by_unordered_pair(edges);
   for (const group of groups) {
     // drop empty-verb members up front: they draw no label, take no lane, and
     // add no obstacle, so they never widen a group's lane spread
@@ -147,6 +154,8 @@ export function compute_label_positions(
       add_label_obstacle(obstacles, pos, edge.verb);
     }
   }
+  if (geometry)
+    clarify_labels(edges, positions, geometry.paths, node_boxes.concat(geometry.reservations));
   return positions;
 }
 
@@ -200,8 +209,16 @@ interface RoutedSegment {
   length: number;
 }
 
-// Prefer up to four long route segments nearest the route's arc-length center.
-function routed_segments(route: readonly Point[]): RoutedSegment[] {
+// A detour's middle vertex can be many pixels away from its halfway point.
+export function route_center(route: readonly Point[]): Point {
+  const { raw, total_length } = measure_route(route);
+  return point_at_route_distance(raw, total_length / 2);
+}
+
+function measure_route(route: readonly Point[]): {
+  raw: Array<{ start: Point; end: Point; length: number; midpoint_distance: number }>;
+  total_length: number;
+} {
   const raw: Array<{ start: Point; end: Point; length: number; midpoint_distance: number }> = [];
   let total_length = 0;
   for (let index = 1; index < route.length; index += 1) {
@@ -213,6 +230,12 @@ function routed_segments(route: readonly Point[]): RoutedSegment[] {
     raw.push({ start, end, length, midpoint_distance: total_length + length / 2 });
     total_length += length;
   }
+  return { raw, total_length };
+}
+
+// Prefer up to four long route segments nearest the route's arc-length center.
+function routed_segments(route: readonly Point[]): RoutedSegment[] {
+  const { raw, total_length } = measure_route(route);
   const route_midpoint = point_at_route_distance(raw, total_length / 2);
   return raw
     .map((segment) => ({

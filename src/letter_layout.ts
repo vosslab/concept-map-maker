@@ -5,16 +5,19 @@
 // for bubbles, relationship labels, and routes; only then do we judge its
 // physical print scale and drawing quality.
 
+import { segment_or_polyline_clears } from "./edge_routing";
+import { compute_letter_routes, letter_curvatures } from "./letter_routes";
+import { LABEL_CORRIDOR_PX, print_geometry } from "./letter_labels";
+import { MIN_BUBBLE_GAP_PT, points_per_unit, space_layout } from "./letter_spacing";
 import { centered_layouts } from "./centered_layout";
-import { assign_curvatures } from "./edge_geometry";
 import { LETTER_CONTENT_PX, LETTER_LAYOUT_PADDING_PX } from "./letter_page";
-import { compute_label_positions } from "./label_layout";
+import { compute_label_positions, route_center } from "./label_layout";
 import type { LabelEdgeInput } from "./label_layout";
 import { compute_layout } from "./layout_graph";
 import type { LayoutDirection, LayoutNode, LayoutResult } from "./layout_graph";
-import { label_box, wrap_verb_label } from "./label_wrap";
+import { LABEL_CLEAR_MARGIN_PX, LABEL_LINE_H_PX, label_box, wrap_verb_label } from "./label_wrap";
 import { concept_key } from "./types";
-import type { ConceptKey, Triple } from "./types";
+import type { ConceptKey, ThemeShape, Triple } from "./types";
 
 const CONCEPT_CHAR_WIDTH_PX = 7.6;
 const CONCEPT_MAX_TEXT_WIDTH_PX = 144;
@@ -24,7 +27,6 @@ const CONCEPT_LINE_HEIGHT_PX = 16;
 const CONCEPT_PADDING_Y_PX = 20;
 // Native clearances, not page-fit controls.
 const SIBLING_GAP_PX = 24;
-const LABEL_CORRIDOR_PX = 18;
 const EXPORT_PADDING_PX = LETTER_LAYOUT_PADDING_PX;
 const CONCEPT_FONT_PT = 10.5;
 const VERB_FONT_PT = 9;
@@ -41,7 +43,10 @@ interface RecordNode {
   order: number;
 }
 
+type Method = "layered" | "center-out" | "spring";
+
 interface Candidate {
+  method: Method;
   layout: LayoutResult;
   score: number;
 }
@@ -195,7 +200,7 @@ function hierarchical_layout(triples: Triple[], direction: LayoutDirection): Lay
       };
 }
 
-function rect(node: LayoutNode): Rectangle {
+function rect(node: Pick<LayoutNode, "x" | "y" | "w" | "h">): Rectangle {
   return {
     left: node.x - node.w / 2,
     right: node.x + node.w / 2,
@@ -247,19 +252,31 @@ function segment_hits_rect(from: LayoutNode, to: LayoutNode, box: Rectangle): bo
   );
 }
 
-function printable_scale(layout: LayoutResult): number {
-  const portrait = Math.min(
-    LETTER_CONTENT_PX.short / layout.width,
-    LETTER_CONTENT_PX.long / layout.height,
-  );
-  const landscape = Math.min(
-    LETTER_CONTENT_PX.long / layout.width,
-    LETTER_CONTENT_PX.short / layout.height,
-  );
-  return Math.max(portrait, landscape);
+// A bubble contributes one observation, independent of how many links it
+// has. Reward usable room in the crowded quarter and penalize a wide spread
+// between the tightest and loosest neighborhoods. Saturate at two text lines.
+export function spacing_fitness(layout: LayoutResult): number {
+  const boxes = [...layout.nodes.values()].map(rect);
+  if (boxes.length < 2) return 0;
+  const scale = points_per_unit(layout.width, layout.height);
+  const gaps = boxes
+    .map((a) => {
+      let nearest = Infinity;
+      for (const b of boxes) if (a !== b) nearest = Math.min(nearest, box_gap(a, b));
+      return nearest * scale;
+    })
+    .sort((a, b) => a - b);
+  if (gaps[0]! < MIN_BUBBLE_GAP_PT) return -Infinity;
+  const quantile = (fraction: number): number => gaps[Math.floor(fraction * (gaps.length - 1))]!;
+  const spread = (quantile(0.9) - quantile(0.1)) / quantile(0.5);
+  return 20 * Math.min(quantile(0.25), 16) - 60 * spread;
 }
 
-function label_clearance_penalty(layout: LayoutResult, triples: Triple[]): number {
+function assess_print_geometry(
+  layout: LayoutResult,
+  triples: Triple[],
+  shape: ThemeShape,
+): { penalty: number; verb_pt: number; conflicts: number } {
   const nodes = [...layout.nodes.values()];
   const edges: LabelEdgeInput[] = [];
   for (const { from, to, verb, id } of triples) {
@@ -270,16 +287,41 @@ function label_clearance_penalty(layout: LayoutResult, triples: Triple[]): numbe
     if (from_box === undefined || to_box === undefined || verb.trim() === "") continue;
     edges.push({ id, from_key, to_key, from_box, to_box, verb, is_self_loop: from_key === to_key });
   }
-  const positions = compute_label_positions(
-    edges,
-    nodes,
-    "rounded",
-    assign_curvatures(edges),
-    undefined,
-    true,
-  );
+  const curvatures = letter_curvatures(edges, layout.nodes, shape);
+  const routes = compute_letter_routes(edges, layout.nodes, shape, curvatures);
+  const positions = compute_label_positions(edges, nodes, shape, curvatures, routes, true);
+  const { paths, reservations } = print_geometry(edges, shape, curvatures, routes);
+  // Include routed edges and outlying phrases in the scale used for the
+  // spacing floor, just as the SVG exporter includes them in its viewBox.
+  let left = 0,
+    top = 0,
+    right = layout.width,
+    bottom = layout.height;
+  function include(x: number, y: number): void {
+    left = Math.min(left, x - EXPORT_PADDING_PX);
+    top = Math.min(top, y - EXPORT_PADDING_PX);
+    right = Math.max(right, x + EXPORT_PADDING_PX);
+    bottom = Math.max(bottom, y + EXPORT_PADDING_PX);
+  }
+  for (const path of paths.values()) for (const p of path) include(p.x, p.y);
   const placed: Rectangle[] = [];
   let penalty = 0;
+  let conflicts = 0;
+  // Obstacle avoidance may push a reciprocal pair back into the same lane.
+  // Compare the two routed center sections before accepting that placement.
+  for (const [index, edge] of edges.entries()) {
+    if (edge.is_self_loop) continue;
+    for (const other of edges.slice(index + 1)) {
+      if (edge.from_key !== other.to_key || edge.to_key !== other.from_key) continue;
+      const first = paths.get(edge.id)!;
+      const second = paths.get(other.id)!;
+      const a = route_center(first);
+      const b = route_center(second);
+      const separation = Math.hypot(a.x - b.x, a.y - b.y);
+      if (separation < LABEL_LINE_H_PX) conflicts++;
+      else if (separation < 2 * LABEL_LINE_H_PX) penalty += 800;
+    }
+  }
   for (const edge of edges) {
     const point = positions.get(edge.id);
     if (point === undefined) continue;
@@ -290,37 +332,44 @@ function label_clearance_penalty(layout: LayoutResult, triples: Triple[]): numbe
       top: point.y - height / 2,
       bottom: point.y + height / 2,
     };
+    include(label.left, label.top);
+    include(label.right, label.bottom);
+    const box = { ...point, w: width, h: height };
+    for (const [id, path] of paths) {
+      if (id === edge.id) {
+        if (segment_or_polyline_clears(path, box, LABEL_LINE_H_PX)) conflicts++;
+        else if (segment_or_polyline_clears(path, box, LABEL_LINE_H_PX / 2)) penalty += 1000;
+        else if (segment_or_polyline_clears(path, box, 6)) penalty += 100;
+      } else if (!segment_or_polyline_clears(path, box, 1)) penalty += 60;
+    }
+    for (const end of reservations) {
+      if (intersects(label, rect(end), 2)) conflicts++;
+    }
     for (const node of nodes) {
       const bubble = rect(node);
-      if (intersects(label, bubble)) penalty += 110;
-      else if (intersects(label, bubble, 4)) penalty += 20;
+      if (intersects(label, bubble, LABEL_CLEAR_MARGIN_PX)) conflicts++;
+      else if (intersects(label, bubble, 5)) penalty += 280;
     }
     for (const other of placed) {
-      if (intersects(label, other, 4)) penalty += 100;
+      if (intersects(label, other, LABEL_CLEAR_MARGIN_PX)) conflicts++;
     }
     placed.push(label);
   }
-  return penalty;
+  // Replace the preliminary gap score with one at the final routed scale.
+  const verb_pt = (VERB_FONT_PT * points_per_unit(right - left, bottom - top)) / 0.75;
+  const actual = spacing_fitness({ ...layout, width: right - left, height: bottom - top });
+  return { penalty: penalty + spacing_fitness(layout) - actual, verb_pt, conflicts };
 }
 
-function score_candidate(layout: LayoutResult, triples: Triple[], centered: boolean): number {
+function score_candidate(layout: LayoutResult, triples: Triple[]): number {
   const nodes = [...layout.nodes.entries()];
   const edges = triples.filter(is_complete_row).map((triple) => ({
     from: concept_key(triple.from),
     to: concept_key(triple.to),
     verb: triple.verb,
   }));
-  const scale = printable_scale(layout);
-  let clearance_cost = 0;
-  let overlaps = 0;
-  for (let i = 0; i < nodes.length; i += 1) {
-    for (let j = i + 1; j < nodes.length; j += 1) {
-      const left = rect(nodes[i]![1]);
-      const right = rect(nodes[j]![1]);
-      clearance_cost += Math.max(0, 8 - box_gap(left, right) * scale * 0.75) * 28;
-      if (intersects(left, right)) overlaps += 1;
-    }
-  }
+  const scale = points_per_unit(layout.width, layout.height) / 0.75;
+  const spacing = spacing_fitness(layout);
   let crossings = 0;
   let obstacles = 0;
   const label_boxes: Rectangle[] = [];
@@ -378,64 +427,67 @@ function score_candidate(layout: LayoutResult, triples: Triple[], centered: bool
   const aspect_cost = Math.max(0, Math.abs(Math.log(aspect / letter_aspect)) - 0.14) * 1100;
   const concept_deficit = Math.max(0, MIN_CONCEPT_PRINT_PT - CONCEPT_FONT_PT * scale);
   const verb_deficit = Math.max(0, MIN_VERB_PRINT_PT - VERB_FONT_PT * scale);
-  const degree = new Map<ConceptKey, number>();
-  for (const { from, to } of edges) {
-    degree.set(from, (degree.get(from) ?? 0) + 1);
-    if (from !== to) degree.set(to, (degree.get(to) ?? 0) + 1);
-  }
-  const largest_degree = Math.max(0, ...degree.values());
-  const branch_bonus = centered ? Math.min(4, Math.max(0, largest_degree - 3)) * 40 : 0;
   return (
-    // Readable physical type is a release constraint, not an optimization for
-    // page utilization. A structurally tidy candidate that prints at 2.7pt
-    // must never win over a less elegant but readable map.
     scale * 900 +
-    branch_bonus -
+    spacing -
     aspect_cost -
     concept_deficit * 520 -
     verb_deficit * 520 -
-    overlaps * 10_000 -
-    clearance_cost -
     crossings * 75 -
     obstacles * 52 -
     label_congestion * 46
   );
 }
 
-function candidate(layout: LayoutResult, triples: Triple[], centered: boolean): Candidate {
-  // Centered candidates carry their own internal perimeter clearance. Export
-  // padding is only additional white space outside the measured drawing and
-  // stays consistent with the rest of the Letter export path.
-  const printable_layout = { ...layout, export_padding: EXPORT_PADDING_PX };
-  return {
-    layout: printable_layout,
-    score: score_candidate(printable_layout, triples, centered),
-  };
+// Give every method its own shortlist. Only the finalists incur the cost of
+// routing the connectors and placing text against the actual themed shapes.
+export function letter_candidates(triples: Triple[], shape: ThemeShape = "rounded"): Candidate[] {
+  const layered = [hierarchical_layout(triples, "TB"), hierarchical_layout(triples, "LR")];
+  const radial = centered_layouts(triples, sized_nodes(triples));
+  const finalists: (Candidate & { conflicts: number })[] = [];
+  const small_type: typeof finalists = [];
+  function compare(method: Method, seeds: LayoutResult[]): void {
+    const options: Candidate[] = [];
+    for (const seed of seeds) {
+      const layout = space_layout(seed, triples, method === "spring");
+      if (!layout) continue;
+      const score = score_candidate(layout, triples);
+      if (Number.isFinite(score)) options.push({ method, layout, score });
+    }
+    options.sort((a, b) => b.score - a.score);
+    let count = 0;
+    for (const option of options) {
+      const { penalty, verb_pt, conflicts } = assess_print_geometry(option.layout, triples, shape);
+      option.score -= penalty;
+      if (!Number.isFinite(option.score)) continue;
+      if (verb_pt < 6) {
+        small_type.push({ ...option, conflicts });
+        continue;
+      }
+      finalists.push({ ...option, conflicts });
+      if (!conflicts && ++count === 6) break;
+    }
+  }
+  compare("layered", layered);
+  compare("center-out", radial);
+  compare("spring", [...layered, ...radial]);
+  // Some very large maps cannot fit 6pt relationship text on one sheet.
+  // Keep the spacing constraints even when all candidates need smaller type.
+  const eligible = finalists.length ? finalists : small_type;
+  // A larger font or a better average gap must never buy a covered arrow
+  // or a phrase touching a bubble when a conflict-free layout is available.
+  const fewest = Math.min(...eligible.map((option) => option.conflicts));
+  return eligible.filter((option) => option.conflicts === fewest).sort((a, b) => b.score - a.score);
 }
 
-export function compute_letter_layout(triples: Triple[]): LayoutResult {
+export function compute_letter_layout(
+  triples: Triple[],
+  shape: ThemeShape = "rounded",
+): LayoutResult {
   if (triples.every((triple) => !is_complete_row(triple))) {
     return { nodes: new Map(), width: 0, height: 0, export_padding: EXPORT_PADDING_PX };
   }
-  const candidates = [
-    candidate(hierarchical_layout(triples, "TB"), triples, false),
-    candidate(hierarchical_layout(triples, "LR"), triples, false),
-    ...centered_layouts(triples, sized_nodes(triples)).map((layout) =>
-      candidate(layout, triples, true),
-    ),
-  ];
-  const finalists = candidates.sort((left, right) => right.score - left.score).slice(0, 6);
-  let best = finalists[0];
-  if (best === undefined) throw new Error("Letter layout requires at least one candidate");
-  // The straight-edge preflight has conservative rectangles and does not yet
-  // know the theme or the detour paths. Use it to break close comparisons.
-  let score = best.score - 0.3 * label_clearance_penalty(best.layout, triples);
-  for (const next of finalists.slice(1)) {
-    const refined_score = next.score - 0.3 * label_clearance_penalty(next.layout, triples);
-    if (refined_score > score) {
-      best = next;
-      score = refined_score;
-    }
-  }
+  const best = letter_candidates(triples, shape)[0];
+  if (!best) throw new Error("No Letter layout fits the minimum bubble spacing");
   return best.layout;
 }

@@ -27,7 +27,7 @@ import type { NodeBox, EdgeTriple, Point } from "./edge_geometry";
 import { assign_curvatures } from "./edge_geometry";
 import type { RouteEdge } from "./edge_routing";
 import { compute_route_curvatures } from "./edge_routing";
-import { compute_letter_routes } from "./letter_routes";
+import { compute_letter_routes, letter_curvatures } from "./letter_routes";
 import type { LabelEdgeInput } from "./label_layout";
 import { compute_label_positions } from "./label_layout";
 import { effective_extent, MAP_PADDING } from "./map_bounds";
@@ -220,12 +220,14 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // and its label sits on the bowed curve. Reactive: reads live node_boxes, so a
   // drag re-runs routing and re-places labels in step (override-aware).
   const curvatures = createMemo((): Map<string, number> =>
-    compute_route_curvatures(
-      route_inputs(),
-      node_boxes(),
-      props.state.doc.theme.shape,
-      base_curvatures(),
-    ),
+    props.letter_layout
+      ? letter_curvatures(route_inputs(), node_boxes(), props.state.doc.theme.shape)
+      : compute_route_curvatures(
+          route_inputs(),
+          node_boxes(),
+          props.state.doc.theme.shape,
+          base_curvatures(),
+        ),
   );
 
   const letter_routes = createMemo(() => {

@@ -6,6 +6,7 @@ import type { JSX } from "@solidjs/web";
 
 import { create_app_state, browser_storage } from "./app_state";
 import type { AppState, StorageLike } from "./app_state";
+import type { LayoutResult } from "./layout_graph";
 import { compute_letter_layout } from "./letter_layout";
 import { TriplesTable } from "./triples_table";
 import { MapCanvas } from "./map_canvas";
@@ -99,7 +100,9 @@ export function App(): JSX.Element {
   const storage = letter_layout ? null : browser_storage();
   const state: AppState = create_app_state(
     storage,
-    letter_layout ? compute_letter_layout : undefined,
+    letter_layout
+      ? (triples, theme): LayoutResult => compute_letter_layout(triples, theme.shape)
+      : undefined,
   );
 
   // Wire the resolved map-theme MutationObserver (data-ui-theme attribute)

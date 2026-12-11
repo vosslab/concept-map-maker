@@ -4,6 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { label_color_for_fill, relative_luminance, contrast_ratio } from "../src/label_contrast.js";
 import { PALETTES, depth_fill } from "../src/palettes.js";
 import { ORIGIN_EMPHASIS, SHAPE_REGISTRY } from "../src/themes.js";
 
@@ -11,17 +12,20 @@ import { ORIGIN_EMPHASIS, SHAPE_REGISTRY } from "../src/themes.js";
 // PALETTES
 //============================================
 describe("PALETTES", () => {
-  it("earth entries are hex color strings", () => {
-    for (const color of PALETTES.earth) {
-      assert.match(color, /^#[0-9a-fA-F]{6}$/);
-    }
-  });
-
-  it("fire entries are hex color strings", () => {
-    for (const color of PALETTES.fire) {
-      assert.match(color, /^#[0-9a-fA-F]{6}$/);
-    }
-  });
+  for (const [name, ramp] of Object.entries(PALETTES)) {
+    it(name + " darkens with depth and keeps labels readable", () => {
+      assert.equal(ramp.length, 6);
+      let previous = Infinity;
+      for (const fill of ramp) {
+        assert.match(fill, /^#[0-9a-fA-F]{6}$/);
+        const luminance = relative_luminance(fill);
+        assert.ok(luminance < previous, fill + " must darken");
+        const ink = label_color_for_fill(fill);
+        assert.ok(contrast_ratio(luminance, relative_luminance(ink)) >= 5.5, ink + " on " + fill);
+        previous = luminance;
+      }
+    });
+  }
 });
 
 //============================================

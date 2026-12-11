@@ -6,9 +6,19 @@
 // those crowded relationships.
 
 import type { NodeBox, Point } from "./edge_geometry";
-import { clip_boundary, cubic_point, edge_path } from "./edge_geometry";
+import {
+  assign_curvatures,
+  clip_boundary,
+  cubic_point,
+  edge_path,
+  self_loop_path,
+} from "./edge_geometry";
 import type { RouteEdge } from "./edge_routing";
-import { CURVE_SAMPLES, segment_or_polyline_clears } from "./edge_routing";
+import {
+  compute_route_curvatures,
+  CURVE_SAMPLES,
+  segment_or_polyline_clears,
+} from "./edge_routing";
 import type { ThemeShape } from "./types";
 
 // The print map has tighter node spacing than the editor. This clearance keeps
@@ -23,12 +33,47 @@ interface UsedSegment {
   end: Point;
 }
 
+// The normal of the chord reverses when an arrow reverses. Equal signs
+// therefore put reciprocal arrows on opposite physical sides. Give short
+// links at least a line of separation on each side of their common chord.
+export function letter_curvatures(
+  edges: RouteEdge[],
+  nodes: Map<string, NodeBox>,
+  shape: ThemeShape,
+): Map<string, number> {
+  const base = assign_curvatures(edges);
+  for (const edge of edges) {
+    const value = base.get(edge.id);
+    if (!value || edge.is_self_loop) continue;
+    const { cubic } = edge_path(edge.from_box, edge.to_box, shape, 0);
+    const length = Math.hypot(cubic.x3 - cubic.x0, cubic.y3 - cubic.y0);
+    // Midpoint displacement is 3/4 of the control point offset.
+    base.set(edge.id, Math.abs(value) * Math.max(1, Math.min(3, 100 / length)));
+  }
+  const routed = compute_route_curvatures(edges, nodes, shape, base);
+  // The editor allows a 20px detour to switch sides. Keep a reciprocal
+  // arrow in its own lane whenever it clears the tighter print obstacles.
+  for (const edge of edges) {
+    const preferred = base.get(edge.id);
+    if (!preferred || edge.is_self_loop || preferred === routed.get(edge.id)) continue;
+    const obstacles = edge_obstacles(edge, nodes);
+    for (const fraction of [1, 0.75, 0.5, 1.25, 1.5]) {
+      if (!polyline_clears(sample_cubic(edge, shape, preferred * fraction), obstacles)) continue;
+      routed.set(edge.id, preferred * fraction);
+      break;
+    }
+  }
+  return routed;
+}
+
 //============================================
 // geometry helpers
 //============================================
 
-function sample_cubic(edge: RouteEdge, shape: ThemeShape, curvature: number): Point[] {
-  const cubic = edge_path(edge.from_box, edge.to_box, shape, curvature).cubic;
+export function sample_cubic(edge: RouteEdge, shape: ThemeShape, curvature: number): Point[] {
+  const cubic = edge.is_self_loop
+    ? self_loop_path(edge.from_box, shape).cubic
+    : edge_path(edge.from_box, edge.to_box, shape, curvature).cubic;
   const points: Point[] = [];
   for (let index = 0; index <= CURVE_SAMPLES; index += 1) {
     const t = index / CURVE_SAMPLES;

@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { PALETTES } from "../src/palettes.ts";
 import {
   empty_document,
   parse_document,
@@ -28,6 +29,22 @@ test("empty_document round-trips through serialize/parse", () => {
   const doc = empty_document();
   const restored = parse_document(serialize_document(doc));
   assert.deepEqual(restored, doc);
+});
+
+test("all palette IDs survive saving and reopening a project", () => {
+  for (const palette of Object.keys(PALETTES)) {
+    const doc = empty_document();
+    doc.theme.palette = palette;
+    assert.equal(parse_document(serialize_document(doc)).theme.palette, palette);
+  }
+});
+
+test("inherited property names are not palette IDs", () => {
+  for (const palette of ["constructor", "__proto__"]) {
+    const doc = empty_document();
+    doc.theme.palette = palette;
+    assert.throws(() => parse_document(JSON.stringify(doc)), /theme.palette/);
+  }
 });
 
 //============================================

@@ -85,8 +85,7 @@ color values for edges, arrowheads, and node borders/labels.
   (one `Map<ConceptKey, CellRole>` per active-concept change), `set_cell_focus` /
   `set_cell_hover`, `focused_concept`, and the `CellRole` type ("same" / "from" / "to").
 - [src/types.ts](../src/types.ts) - shared type contracts (`Triple`, `CmapDocument`,
-  `ConceptKey` normalizer, `ValidationItem`, themes). Zero imports; the frozen contract
-  for the whole codebase.
+  `ConceptKey` normalizer, `ValidationItem`, themes). This module has no runtime imports.
 
 ### Pure derivation modules (no Solid imports, node-testable)
 
@@ -101,10 +100,11 @@ color values for edges, arrowheads, and node borders/labels.
 - [src/edge_geometry.ts](../src/edge_geometry.ts) - curved edge paths and arrowhead geometry.
 - [src/map_bounds.ts](../src/map_bounds.ts) - bounding box for viewBox and export sizing.
 - [src/themes.ts](../src/themes.ts) - shape registry (`SHAPE_REGISTRY`, `ShapeSpec`,
-  `ORIGIN_EMPHASIS`); re-exports `PALETTES` and `depth_fill` from `palettes.ts` so
-  existing importers continue to work unchanged.
-- [src/palettes.ts](../src/palettes.ts) - bubble color palette data (`PALETTES` registry,
-  `depth_fill` helper). Pure data module; no Solid or DOM imports.
+  `ORIGIN_EMPHASIS`).
+- [src/palettes.ts](../src/palettes.ts) - six fills per palette, depth lookup,
+  palette IDs and validation for saved maps.
+- [src/label_contrast.ts](../src/label_contrast.ts) - selects black or white text
+  for each fill using relative luminance.
 - [src/templates.ts](../src/templates.ts) - prefilled example concept maps (`TemplateEntry`,
   `TEMPLATES`) as inline `CmapDocument` objects. Pure data module; no Solid or DOM imports.
 - [src/measure_text.ts](../src/measure_text.ts) - pixel-accurate text width measurement
@@ -188,8 +188,9 @@ color values for edges, arrowheads, and node borders/labels.
   test.
 - New export format: follow the pattern in [src/export_svg.ts](../src/export_svg.ts) and
   wire a button in [src/toolbar.tsx](../src/toolbar.tsx).
-- New bubble palette: add to [src/palettes.ts](../src/palettes.ts) and extend the
-  `ThemePalette` union in [src/types.ts](../src/types.ts).
+- New bubble palette: add to [src/palettes.ts](../src/palettes.ts) with six light-to-dark fills.
+  The picker, document codec, `ThemePalette` type and Letter renderer use the registry.
+  Refresh the [palette guide](REPO_COLOR_PALETTE.md) and contrast audit.
 - New bubble shape: add to [src/themes.ts](../src/themes.ts) (`SHAPE_REGISTRY`) and extend
   the `ThemeShape` union in [src/types.ts](../src/types.ts).
 - New CSS section: add a file under `src/css/` and add its `@import` to

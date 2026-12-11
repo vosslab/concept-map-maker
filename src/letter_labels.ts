@@ -1,0 +1,95 @@
+// Reserve both ends of each clipped path, including detours. Labels for other
+// connections must also leave the source stem and target marker visible.
+import { label_min_clearance } from "./edge_geometry";
+import { segment_or_polyline_clears } from "./edge_routing";
+import { sample_cubic } from "./letter_routes";
+import type { NodeBox, Point } from "./edge_geometry";
+import type { LabelEdgeInput } from "./label_layout";
+import type { ThemeShape } from "./types";
+import { LABEL_CLEAR_MARGIN_PX, label_box, wrap_verb_label } from "./label_wrap";
+
+const SHAFT_SPACE = 9;
+const TIP_SPACE = 18;
+// Both ends need clearance from the label halo, plus a small allowance for
+// the along-curve sampling interval.
+export const LABEL_CORRIDOR_PX = SHAFT_SPACE + TIP_SPACE + 2 * LABEL_CLEAR_MARGIN_PX + 3;
+
+function reservation(end: Point, toward: Point, length: number, width: number): NodeBox {
+  const dx = toward.x - end.x;
+  const dy = toward.y - end.y;
+  const extent = length / (Math.hypot(dx, dy) || 1);
+  return {
+    x: end.x + (dx * extent) / 2,
+    y: end.y + (dy * extent) / 2,
+    w: Math.max(width, Math.abs(dx) * extent),
+    h: Math.max(width, Math.abs(dy) * extent),
+  };
+}
+
+export function print_geometry(
+  edges: LabelEdgeInput[],
+  shape: ThemeShape,
+  curvatures: Map<string, number>,
+  routes?: ReadonlyMap<string, readonly Point[]>,
+): { paths: Map<string, Point[]>; reservations: NodeBox[] } {
+  const paths = new Map<string, Point[]>();
+  const boxes: NodeBox[] = [];
+  for (const edge of edges) {
+    const route = routes?.get(edge.id);
+    const path = route ? [...route] : sample_cubic(edge, shape, curvatures.get(edge.id) ?? 0);
+    paths.set(edge.id, path);
+    boxes.push(
+      reservation(path[0]!, path[1]!, SHAFT_SPACE, 3),
+      reservation(path[path.length - 1]!, path[path.length - 2]!, TIP_SPACE, 10),
+    );
+  }
+  return { paths, reservations: boxes };
+}
+
+// If another line crosses the words, slide them along their own path. Keep
+// the original position if every alternative would cover a bubble, another
+// phrase or an arrow end. Search the closest alternatives first.
+export function clarify_labels(
+  edges: LabelEdgeInput[],
+  positions: Map<string, Point>,
+  paths: Map<string, Point[]>,
+  obstacles: NodeBox[],
+): void {
+  const labels = new Map<string, NodeBox>();
+  for (const edge of edges) {
+    const point = positions.get(edge.id);
+    if (!point) continue;
+    const size = label_box(wrap_verb_label(edge.verb));
+    labels.set(edge.id, { ...point, w: size.width, h: size.height });
+  }
+  for (const [id, label] of labels) {
+    const path = paths.get(id)!;
+    const others = [...paths.values()].filter((other) => other !== path);
+    const unambiguous = (box: NodeBox): boolean =>
+      others.every((other) => segment_or_polyline_clears(other, box, 2));
+    if (unambiguous(label) && !segment_or_polyline_clears(path, label, 4)) continue;
+    const fixed = obstacles.concat([...labels.values()].filter((box) => box !== label));
+    const distance = (p: Point): number => Math.hypot(p.x - label.x, p.y - label.y);
+    const samples: Point[] = [];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!,
+        b = path[i]!;
+      const count = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+      for (let j = 0; j < count; j++) {
+        samples.push({ x: a.x + ((b.x - a.x) * j) / count, y: a.y + ((b.y - a.y) * j) / count });
+      }
+    }
+    samples.sort((a, b) => distance(a) - distance(b));
+    for (const point of samples) {
+      if (
+        label_min_clearance(point.x, point.y, label.w / 2, label.h / 2, fixed) <
+        LABEL_CLEAR_MARGIN_PX
+      )
+        continue;
+      if (!unambiguous({ ...label, ...point })) continue;
+      Object.assign(label, point);
+      positions.set(id, point);
+      break;
+    }
+  }
+}

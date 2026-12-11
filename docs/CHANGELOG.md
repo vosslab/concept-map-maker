@@ -4,6 +4,9 @@
 
 ### Additions and New Features
 
+- Add 14 bubble palettes for a total of 16. Show all six depth colors beside the picker
+  and use the same registry for saved maps and Letter PDF selection. Add a
+  [comparison sheet and color guide](REPO_COLOR_PALETTE.md).
 - Add a loopback CSV render API that uses the app served by `run_web_server.sh`. It returns
   the app's SVG export or a one-page vector PDF for HTTP clients.
 - Add `--start-preview` to the render API so one command starts both the standard preview and
@@ -15,6 +18,17 @@
 
 ### Fixes and Maintenance
 
+- Darken Earth depth 4 from `#4d7a28` to `#4a7426` (5.08 to 5.50:1) and Fire depth 4
+  from `#d03010` to `#c62e0f` (5.11 to 5.53:1). Move label selection to
+  `src/label_contrast.ts` and test decreasing luminance, text contrast and project
+  round trips. Check the restored palette and preview after reload.
+  Verify the editor and exported SVG colors for all 16 palettes.
+  All 96 fills pass the [contrast audit](PALETTE_CONTRAST_AUDIT.md).
+- Compare layered, center-out and spring layouts for Letter PDFs. Score the distribution of
+  nearest-neighbor gaps and check the routed phrases against the selected bubble shape.
+  Reserve 8 points between bubble boxes and leave both ends of each arrow visible. Give
+  reciprocal arrows separate curves and prefer layouts with at least 6-point connecting words.
+- Probe the local preview over a direct loopback HTTP connection during API startup.
 - Choose among center-out and layered arrangements for Letter maps. Size concept bubbles and
   relationship corridors from their labels, then compare print scale, clearances, crossings,
   and page aspect.

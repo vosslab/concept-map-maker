@@ -4,6 +4,9 @@
 // Every other package imports its types and the concept_key normalizer from
 // here, so it is the frozen contract for the whole codebase.
 
+import type { ThemePalette } from "./palettes";
+export type { ThemePalette } from "./palettes";
+
 // A single directed proposition: from -verb-> to.
 // "from" and "to" hold raw concept labels (display casing); normalization to a
 // ConceptKey happens via concept_key().
@@ -21,9 +24,6 @@ export type ConceptKey = string;
 
 // Bubble shape applied map-wide.
 export type ThemeShape = "rounded" | "rect" | "oval" | "capsule";
-
-// Color palette applied map-wide.
-export type ThemePalette = "earth" | "fire";
 
 export interface Theme {
   shape: ThemeShape;

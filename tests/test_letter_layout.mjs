@@ -4,7 +4,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { compute_letter_layout } from "../src/letter_layout.ts";
+import { label_box, wrap_verb_label } from "../src/label_wrap.ts";
+import { compute_label_positions } from "../src/label_layout.ts";
+import { letter_curvatures, sample_cubic } from "../src/letter_routes.ts";
+import { MIN_BUBBLE_GAP_PT, points_per_unit } from "../src/letter_spacing.ts";
+import { compute_letter_layout, spacing_fitness, letter_candidates } from "../src/letter_layout.ts";
 import { LETTER_LAYOUT_PADDING_PX } from "../src/letter_page.ts";
 
 function node_bounds_overlap(left, right) {
@@ -108,4 +112,102 @@ test("Letter layout can put a branching main concept among its topics", () => {
   assert.ok(topics.some((topic) => topic.y < root.y));
   assert.ok(topics.some((topic) => topic.y > root.y));
   assert_no_node_overlap(layout);
+});
+
+test("nearest-neighbor distribution favors regular space at equal page scale and rejects a pinch", () => {
+  function score(xs) {
+    const nodes = new Map(xs.map((x, i) => [i, { x, y: 40, w: 60, h: 30 }]));
+    return spacing_fitness({ nodes, width: 700, height: 500 });
+  }
+  const regular = score([40, 140, 240, 340, 440, 540, 640]);
+  const clustered = score([40, 120, 230, 340, 450, 560, 640]);
+  assert.ok(regular > clustered);
+  assert.equal(score([40, 105, 240, 340, 440, 540, 640]), -Infinity);
+});
+
+test("all three methods compete after reserving room for wrapped phrases and both arrow ends", () => {
+  const triples = Array.from({ length: 9 }, (_, i) => ({
+    id: String(i),
+    from: "Root",
+    verb: i % 2 ? "can be explained by" : "includes",
+    to: "Topic " + i,
+  }));
+  const finalists = letter_candidates(triples, "rect");
+  assert.deepEqual(
+    new Set(finalists.map((option) => option.method)),
+    new Set(["layered", "center-out", "spring"]),
+  );
+  assert.ok(finalists.every((option) => option.score <= finalists[0].score));
+  assert.deepEqual(compute_letter_layout(triples, "rect"), finalists[0].layout);
+  for (const { layout } of finalists) {
+    const nodes = [...layout.nodes.values()];
+    const scale = points_per_unit(layout.width, layout.height);
+    for (const [index, a] of nodes.entries()) {
+      for (const b of nodes.slice(index + 1)) {
+        const dx = Math.max(0, Math.abs(a.x - b.x) - (a.w + b.w) / 2);
+        const dy = Math.max(0, Math.abs(a.y - b.y) - (a.h + b.h) / 2);
+        assert.ok(Math.hypot(dx, dy) * scale >= MIN_BUBBLE_GAP_PT);
+      }
+    }
+    for (const triple of triples) {
+      const a = layout.nodes.get("root"),
+        b = layout.nodes.get(triple.to.toLowerCase());
+      const size = label_box(wrap_verb_label(triple.verb));
+      const dx = Math.abs(a.x - b.x) - (a.w + b.w) / 2;
+      const dy = Math.abs(a.y - b.y) - (a.h + b.h) / 2;
+      assert.ok(
+        dx >= size.width + 27 || dy >= size.height + 27,
+        "stem and tip need room beyond the words",
+      );
+    }
+  }
+});
+
+test("reciprocal print arrows bow apart and leave room for the stem and marker under every label", () => {
+  const a = { x: 0, y: 0, w: 100, h: 44 },
+    b = { x: 230, y: 0, w: 100, h: 44 };
+  const edges = [
+    {
+      id: "1",
+      from_key: "a",
+      to_key: "b",
+      from_box: a,
+      to_box: b,
+      verb: "has",
+      is_self_loop: false,
+    },
+    {
+      id: "2",
+      from_key: "b",
+      to_key: "a",
+      from_box: b,
+      to_box: a,
+      verb: "is part of",
+      is_self_loop: false,
+    },
+  ];
+  const curves = letter_curvatures(
+    edges,
+    new Map([
+      ["a", a],
+      ["b", b],
+    ]),
+    "rect",
+  );
+  const positions = compute_label_positions(edges, [a, b], "rect", curves, undefined, true);
+  const paths = edges.map((edge) => sample_cubic(edge, "rect", curves.get(edge.id)));
+  const mid = Math.floor(paths[0].length / 2);
+  assert.ok(paths[0][mid].y * paths[1][mid].y < 0);
+  for (const edge of edges) {
+    const point = positions.get(edge.id),
+      size = label_box(wrap_verb_label(edge.verb));
+    for (const path of paths) {
+      for (const p of [...path.slice(0, 2), ...path.slice(-3)]) {
+        assert.ok(
+          Math.abs(point.x - p.x) > size.width / 2 + 2 ||
+            Math.abs(point.y - p.y) > size.height / 2 + 2,
+        );
+      }
+    }
+  }
 });

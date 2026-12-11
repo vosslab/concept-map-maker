@@ -19,6 +19,7 @@
 /* Map pane header: heading on the left, theme picker on the right. */
 .map-pane-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
@@ -29,6 +30,7 @@
    ============================================================ */
 .theme-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--gap);
 }
@@ -56,6 +58,24 @@
   border-radius: var(--control-radius);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+/* Preview all six steps even when a map only has a few levels. */
+.palette-preview {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  inline-size: 4.5em;
+  block-size: 1.25em;
+  overflow: hidden;
+  border: 1px solid var(--color-muted);
+  border-radius: var(--control-radius);
+}
+
+@media (forced-colors: active) {
+  .palette-preview {
+    display: none;
+  }
 }
 
 .map-move-controls,
@@ -189,11 +209,6 @@
 }
 
 @media screen and (max-width: 768px) {
-  .map-pane-header,
-  .theme-picker {
-    flex-wrap: wrap;
-  }
-
   .map-pane > svg {
     block-size: clamp(16rem, 65vw, 28rem);
   }

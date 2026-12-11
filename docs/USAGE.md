@@ -119,6 +119,11 @@ to make the selected movement explicit. Focus in the table highlights the commit
 cell drafts remain editable until committed. The document, including geometry overrides,
 autosaves in the browser.
 
+Use **Palette** above the map to choose one of [16 bubble palettes](REPO_COLOR_PALETTE.md).
+The strip shows all six depth colors from the origin to the deepest concepts.
+Saving a project preserves your choice. Switching the editor between light and dark
+keeps the bubble colors the same.
+
 ### Render CSV over HTTP
 
 Start the render API and the standard local preview from the Concept Map Maker repository.
@@ -139,10 +144,21 @@ curl --fail-with-body -H 'Content-Type: text/csv' --data-binary @map.csv \
   'http://127.0.0.1:18276/render?format=pdf&page=letter' -o map.pdf
 ```
 
-`page=letter` lays out the map for a single US Letter page with 0.6-inch margins. Concept Map
-Maker compares center-out and layered arrangements for label size, space around bubbles and
-arrows, and fit in portrait or landscape. The CSV determines a repeatable selection of one of
-the built-in bubble shapes and color palettes.
+`page=letter` lays out the map for a single US Letter page with 0.6-inch margins. The CSV
+determines a repeatable selection of a built-in bubble shape and one of the 16 palettes.
+Adding palettes can change that selection when you render an older CSV again.
+
+Concept Map Maker compares three ways to arrange the same connections. A layered map follows
+the arrows across or down the page. A center-out map groups branches around a central concept.
+A spring layout draws related concepts together and pushes crowded neighbors apart.
+
+Each arrangement reserves at least 8 points between bubble boxes at print scale. Connected
+bubbles also need space for the wrapped phrase, a visible line at its start and the arrowhead.
+The score uses each bubble's distance to its nearest neighbor. It rewards clearance in the
+most crowded quarter and penalizes wide variation across the page. It also weighs type size,
+crossings and page fit. The finalists get a second check with the chosen shape and routed arrows.
+If any finalist can print the connecting words at 6 points or larger, smaller type is excluded.
+Very large maps may still need a larger sheet. Omit `page=letter` for the native drawing size.
 
 To export at the standard diagram size, use `format=pdf` or `format=svg` without `page=letter`.
 The local endpoint returns a JSON error with a non-success status when a request fails.

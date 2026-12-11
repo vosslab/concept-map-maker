@@ -77,7 +77,7 @@ export type CellRole = "from" | "to" | "same";
 // Injection seam for the layout function so behavior tests can count how often
 // layout runs (and assert a drag override never invokes it). Defaults to the
 // real dagre adapter.
-export type ComputeLayoutFn = (triples: Triple[]) => LayoutResult;
+export type ComputeLayoutFn = (triples: Triple[], theme: Theme) => LayoutResult;
 
 type TripleFields = Partial<Omit<Triple, "id">>;
 
@@ -397,7 +397,7 @@ export function attempt_storage_write(storage: StorageLike | null, json_text: st
 // often layout runs.
 export function create_app_state(
   storage: StorageLike | null,
-  compute_layout_fn: ComputeLayoutFn = compute_layout,
+  compute_layout_fn: ComputeLayoutFn = (triples) => compute_layout(triples),
 ): AppState {
   const boot = load_boot_document(storage);
   return createRoot((dispose) => build_state(boot, storage, compute_layout_fn, dispose));
@@ -444,10 +444,9 @@ function build_state(
   // validation: rubric/quality/hint items. Depends on triples only.
   const validation = createMemo<ValidationItem[]>(() => validate_document(doc));
 
-  // layout: dagre positions keyed by concept. CRITICAL CONTRACT: reads ONLY
-  // doc.triples, never doc.overrides. A drag override changes overrides and must
-  // not re-run this memo. The injected compute_layout_fn lets tests assert that.
-  const layout = createMemo<LayoutResult>(() => compute_layout_fn(doc.triples));
+  // Only the print layout reads shape for clipping arrow endpoints. Drag
+  // overrides remain independent from both placement strategies.
+  const layout = createMemo<LayoutResult>(() => compute_layout_fn(doc.triples, doc.theme));
 
   //--------------------------------------------
   // render-position resolution

@@ -6,6 +6,7 @@
 // migrations live here behind the version gate.
 
 import type { CmapDocument, Triple, Position, Theme } from "./types";
+import { is_palette } from "./palettes";
 import { concept_key } from "./types";
 
 // The only document format tag this app understands.
@@ -111,7 +112,7 @@ function validate_theme(raw: unknown): Theme {
     throw new Error(`Invalid document: theme.shape "${shape}" is not a known shape.`);
   }
   // gate palette against the known set
-  if (palette !== "earth" && palette !== "fire") {
+  if (!is_palette(palette)) {
     throw new Error(`Invalid document: theme.palette "${palette}" is not a known palette.`);
   }
   const theme: Theme = { shape, palette };

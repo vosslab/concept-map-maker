@@ -6,6 +6,7 @@ from __future__ import annotations
 # Standard Library
 import argparse
 import functools
+import http.client
 import http.server
 import json
 import os
@@ -15,9 +16,7 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 
 RENDER_PATH = '/render'
@@ -129,12 +128,12 @@ def stop_preview(preview_process: subprocess.Popen[bytes] | None) -> None:
 
 
 #============================================
-def wait_for_preview(preview_process: subprocess.Popen[bytes], app_url: str) -> None:
+def wait_for_preview(preview_process: subprocess.Popen[bytes], app_port: int) -> None:
 	"""Wait until the vendored preview answers an HTTP request.
 
 	Args:
 		preview_process: The child process started from run_web_server.sh.
-		app_url: Preview root URL to probe.
+		app_port: Local preview port to probe.
 
 	Raises:
 		RuntimeError: When the preview exits or fails to become ready promptly.
@@ -143,15 +142,20 @@ def wait_for_preview(preview_process: subprocess.Popen[bytes], app_url: str) -> 
 	while time.monotonic() < deadline:
 		if preview_process.poll() is not None:
 			raise RuntimeError('The vendored preview server exited before becoming ready.')
+		connection = http.client.HTTPConnection('127.0.0.1', app_port, timeout=1)
 		try:
-			with urllib.request.urlopen(app_url, timeout=1) as response:
+			connection.request('GET', '/')
+			with connection.getresponse() as response:
 				if response.status == 200:
 					return
-		except urllib.error.URLError:
+		except (OSError, http.client.HTTPException):
+			# Startup includes rebuilding the static preview before it accepts HTTP.
 			pass
+		finally:
+			connection.close()
 		time.sleep(0.1)
 	raise RuntimeError(
-		f'The vendored preview server did not answer {app_url} within '
+		f'The vendored preview server did not answer on port {app_port} within '
 		f'{PREVIEW_START_TIMEOUT_SECONDS} seconds.',
 	)
 
@@ -408,7 +412,7 @@ def main() -> None:
 		with http.server.ThreadingHTTPServer(server_address, handler) as server:
 			if args.start_preview:
 				preview_process = start_preview(args.app_port)
-				wait_for_preview(preview_process, app_url)
+				wait_for_preview(preview_process, args.app_port)
 			api_url = f'http://127.0.0.1:{args.port}{RENDER_PATH}'
 			print(f'Concept Map Maker render API at {api_url} (app: {app_url})', flush=True)
 			server.serve_forever()

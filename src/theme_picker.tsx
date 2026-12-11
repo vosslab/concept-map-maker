@@ -29,18 +29,12 @@ const SHAPE_LABELS: Record<ThemeShape, string> = {
   capsule: "Capsule",
 };
 
-// Human-facing labels for each palette option; keys mirror PALETTES.
-const PALETTE_LABELS: Record<ThemePalette, string> = {
-  earth: "Earth",
-  fire: "Fire",
-};
-
 //============================================
 // ThemePicker
 //============================================
 export function ThemePicker(props: ThemePickerProps): JSX.Element {
   // The option lists come straight from the registries so adding a shape or
-  // palette in themes.ts surfaces here automatically.
+  // palette to its registry surfaces here automatically.
   const shape_options = Object.keys(SHAPE_REGISTRY) as ThemeShape[];
   const palette_options = Object.keys(PALETTES) as ThemePalette[];
 
@@ -81,9 +75,16 @@ export function ThemePicker(props: ThemePickerProps): JSX.Element {
           onChange={on_palette_change}
         >
           <For each={palette_options}>
-            {(palette) => <option value={palette}>{PALETTE_LABELS[palette]}</option>}
+            {(palette) => (
+              <option value={palette}>{palette.charAt(0).toUpperCase() + palette.slice(1)}</option>
+            )}
           </For>
         </select>
+        <span class="palette-preview" aria-hidden="true">
+          <For each={PALETTES[props.state.doc.theme.palette]}>
+            {(fill) => <span style={{ "background-color": fill }} />}
+          </For>
+        </span>
       </label>
     </div>
   );
