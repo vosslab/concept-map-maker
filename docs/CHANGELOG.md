@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11
+
+### Fixes and Maintenance
+
+- Synchronized shared style guides, tests, and repository support files from the starter template.
+
 ## 2026-07-03
 
 ### Additions and New Features

@@ -1,3 +1,5 @@
+# This file is vendored. Local changes can and will be overwritten by propagation.
+
 # Standard Library
 import os
 import ast
@@ -10,9 +12,9 @@ import importlib.util
 import collections.abc
 
 # Single shared set of directory names that no hygiene scan should lint.
-# Every entry is a build, cache, or legacy directory. This is the only
-# built-in directory-exclusion source; per-test exclusions go through the
-# extra_filter callable on discover_files.
+# Every entry is a build, cache, or legacy directory. Built-in directory and
+# scratch exclusions are applied by path_has_skip_dir; per-test exclusions go
+# through the extra_filter callable on discover_files.
 SKIP_DIRS = frozenset({
 	".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache",
 	"old_shell_folder", "legacy",
@@ -563,26 +565,53 @@ def list_tracked_files(
 
 
 #============================================
+def list_untracked_files(repo_root: str) -> list[str]:
+	"""
+	List nonignored untracked files using Git's standard exclusions.
+
+	This is intentionally separate from discover_files(), whose durable contract
+	remains tracked files only. The Markdown link checker uses this narrow list to
+	grant a time-limited working-tree exception without staging files or reading
+	ignored paths.
+
+	Args:
+		repo_root: Absolute path to the repository root directory.
+
+	Returns:
+		list[str]: Repo-relative POSIX paths of nonignored untracked files.
+	"""
+	# ASVS 1.2.5: fixed argv, no shell. --exclude-standard applies repository,
+	# info/exclude, and global ignore rules at the discovery boundary.
+	command = ["git", "ls-files", "--others", "--exclude-standard", "-z"]
+	output = _run_git(repo_root, command, "Failed to list nonignored untracked files.")
+	return _split_null(output)
+
+
+#============================================
 def path_has_skip_dir(path: str) -> bool:
 	"""
-	Check whether any path SEGMENT equals a skipped directory.
+	Check whether a path matches a built-in directory or scratch exclusion.
 
-	Match a full segment: "legacy/foo.py" is skipped, "notlegacy/foo.py"
-	is kept. Normalize separators to "/" first so git-style and OS-style
-	paths behave the same.
+	Match full directory segments and scratch conventions: "legacy/foo.py",
+	"_temp_check.py", and "dist_lane/main.js" are skipped, while
+	"notlegacy/foo.py" and "src/dist_report.py" are kept. Normalize
+	separators to "/" first so git-style and OS-style paths behave the same.
 
 	Args:
 		path: A path string, separators in either "/" or "\\" form.
 
 	Returns:
-		bool: True when any full segment is in SKIP_DIRS.
+		bool: True when the path belongs to a built-in excluded directory or
+			scratch file/build directory.
 	"""
 	# Normalize Windows-style separators so segment splitting is uniform.
 	normalized = path.replace("\\", "/")
 	parts = normalized.split("/")
-	# Match a full path segment, never a substring.
-	for part in parts:
-		if part in SKIP_DIRS:
+	# Match full skipped-directory segments and scratch naming conventions.
+	for index, part in enumerate(parts):
+		if part in SKIP_DIRS or part.startswith("_temp"):
+			return True
+		if index < len(parts) - 1 and part.startswith("dist_"):
 			return True
 	return False
 
@@ -638,7 +667,7 @@ def discover_files(
 	repo_root: str | None = None,
 ) -> list[str]:
 	"""
-	Discover all tracked files for a hygiene scan.
+	Discover tracked regular files present in the working tree for a hygiene scan.
 
 	This is the canonical file-discovery helper for repo-hygiene tests. It
 	owns all invariant discovery work (absolute-path join, dedupe, skip-dir
@@ -648,8 +677,8 @@ def discover_files(
 
 	Exclusion uses three layers, applied in this order:
 
-	- Layer 1, SKIP_DIRS (vendored, this module): universal directory
-	  exclusions via path_has_skip_dir; identical across all repos.
+	- Layer 1, universal exclusions (vendored, this module): built-in skipped
+	  directories and scratch paths via path_has_skip_dir; identical across all repos.
 	- Layer 2, REPO_HYGIENE_FILTERS (repo-local, tests/conftest.py): per-test
 	  repo-local file/glob exclusions keyed by "all" or a vendored test_key.
 	  This is the home for any repo-specific exclusion, because conftest
@@ -661,8 +690,8 @@ def discover_files(
 	Args:
 		extensions: Optional iterable of file extensions to keep (each like
 			".py"); None means all files. Extension match is case-insensitive.
-		extra_filter: Optional callable receiving a REPO-RELATIVE POSIX path
-			and returning True to keep the file. None means keep all.
+		extra_filter: Optional callable receiving the REPO-RELATIVE POSIX path
+			of an existing regular file and returning True to keep it. None means keep all.
 		test_key: Keyword-only. Vendored test key (the test filename stem
 			without the leading "test_", for example "pyflakes_code_lint")
 			used to select per-test-key Layer 2 patterns. None means only the
@@ -709,7 +738,7 @@ def discover_files(
 	for abs_path in abs_paths:
 		# Step 4: repo-relative POSIX path for skip-dir and extra_filter.
 		rel = os.path.relpath(abs_path, repo_root).replace("\\", "/")
-		# Step 5: Layer 1 -- drop any path under a skipped directory.
+		# Step 5: Layer 1 -- drop any built-in skipped or scratch path.
 		if path_has_skip_dir(rel):
 			continue
 		# Step 6: case-insensitive extension filter when requested.
@@ -720,18 +749,17 @@ def discover_files(
 		# Step 7: Layer 2 -- repo-local hygiene excludes from conftest.
 		if any(fnmatch.fnmatchcase(rel, pattern) for pattern in hygiene_patterns):
 			continue
-		# Step 8: Layer 3 -- per-test selection filter on the relative path.
-		if extra_filter is not None and not extra_filter(rel):
-			continue
-		# Step 9: keep only real files.
+		# Step 8: exclude tracked paths absent from the working tree before content inspection.
 		if not os.path.isfile(abs_path):
+			continue
+		# Step 9: Layer 3 -- per-test selection filter on the relative path.
+		if extra_filter is not None and not extra_filter(rel):
 			continue
 		matches.append(abs_path)
 
 	# Step 10: sort ascending and return absolute paths.
 	matches.sort()
 	return matches
-
 
 #============================================
 def _gather_all_paths(repo_root: str) -> list[str]:

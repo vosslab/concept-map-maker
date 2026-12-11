@@ -1,42 +1,43 @@
-# === UNIVERSAL ===
+# === UNIVERSAL === [PROPAGATED - LOCAL EDITS OVERWRITTEN]
 .DS_Store
-report_*.txt
-output*/
+/node_modules/
+/.env
+/report_*.txt
+/output*/
+/generated/
+/graphify-out/
 _temp*.?*
-OTHER_REPOS/
-# === LOCAL ===
-# Template-only ignores.
-# Node
-node_modules/
+/temp/
+/tests/_temp/
+/OTHER_REPOS/
+/LOCAL_ONLY/
 
-# Build outputs
+# === TYPESCRIPT === [PROPAGATED - LOCAL EDITS OVERWRITTEN]
 dist/
+dist_*/
 _site/
 *.tsbuildinfo
-
-# Lint / format caches
-.eslintcache
 .prettiercache
-
-# Test outputs
 test-results/
 playwright-report/
 blob-report/
 coverage/
-# Smoke-test screenshots and video artifacts
-output_smoke/
-
-# Bundler artifacts
 meta.json
 stats.html
+
+# -------------------- LOCAL REPOSITORY RULES --------------------
+# ADD YOUR CUSTOM IGNORES BELOW
+# Propagation preserves this section.
+# Template-only ignores.
+# Node
+
+# Build outputs
+
+# Lint / format caches
+.eslintcache
+
+# Test outputs
+# Smoke-test screenshots and video artifacts
+
+# Bundler artifacts
 tests/fixtures/
-# === PYTHON ===
-build/
-sdist/
-*.egg
-*.egg-info/
-site/
-
-# === TYPESCRIPT ===
-
-
