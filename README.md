@@ -79,5 +79,5 @@ pytest tests/
 ## License
 
 Source code is licensed under the MIT License; see
-[LICENSE.MIT.md](LICENSE.MIT.md). Non-code content (text, figures) is licensed
-under CC BY 4.0; see [LICENSE.CC-BY-4.0.md](LICENSE.CC-BY-4.0.md).
+`LICENSE.MIT.md`. Non-code content (text, figures) is licensed
+under CC BY 4.0; see `LICENSE.CC-BY-4.0.md`.
