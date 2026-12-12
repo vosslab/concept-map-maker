@@ -158,16 +158,17 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // the drawn edge curvature and the label placement pass, so a routed edge bows
   // and its label sits on the bowed curve. Reactive: reads live node_boxes, so a
   // drag re-runs routing and re-places labels in step (override-aware).
-  const curvatures = createMemo((): Map<string, number> =>
-    props.letter_layout
-      ? letter_curvatures(edges(), node_boxes(), props.state.doc.theme.shape)
-      : compute_route_curvatures(
-          edges(),
-          node_boxes(),
-          props.state.doc.theme.shape,
-          assign_curvatures(edges()),
-        ),
-  );
+  const curvatures = createMemo((): Map<string, number> => {
+    const shape = props.state.doc.theme.shape;
+    if (!props.letter_layout)
+      return compute_route_curvatures(edges(), node_boxes(), shape, assign_curvatures(edges()));
+    const curves = letter_curvatures(edges(), node_boxes(), shape);
+    const bends = props.state.doc.bends ?? props.state.layout().bends;
+    for (const [id, bend] of Object.entries(bends ?? {})) {
+      if (curves.has(id)) curves.set(id, bend);
+    }
+    return curves;
+  });
 
   const letter_routes = createMemo(() => {
     if (!props.letter_layout) {

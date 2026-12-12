@@ -5,9 +5,14 @@
 // for bubbles, relationship labels, and routes; only then do we judge its
 // physical print scale and drawing quality.
 
-import { marker_obscured, type Point } from "./edge_geometry";
-import { renderable_edges, segment_or_polyline_clears } from "./edge_routing";
-import { compute_letter_routes, letter_curvatures } from "./letter_routes";
+import { clip_boundary, marker_obscured, type Point } from "./edge_geometry";
+import { MAX_CURVATURE, renderable_edges, segment_or_polyline_clears } from "./edge_routing";
+import {
+  compute_letter_routes,
+  letter_curvatures,
+  sample_cubic,
+  LETTER_ROUTE_CLEARANCE_PX,
+} from "./letter_routes";
 import { LABEL_CORRIDOR_PX, print_geometry } from "./letter_labels";
 import { MIN_BUBBLE_GAP_PT, points_per_unit, space_layout } from "./letter_spacing";
 import { centered_layouts } from "./centered_layout";
@@ -304,11 +309,17 @@ export function spacing_fitness(layout: LayoutResult): number {
   return 20 * Math.min(quantile(0.25), 16) - 60 * spread;
 }
 
-function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeShape): Finalist {
+function evaluate_finalist(
+  option: Candidate,
+  triples: Triple[],
+  shape: ThemeShape,
+  curves?: Map<string, number>,
+  crowded?: Set<string>,
+): Finalist {
   const { layout } = option;
   const nodes = [...layout.nodes.values()];
   const edges = renderable_edges(triples, layout.nodes, shape);
-  const curvatures = letter_curvatures(edges, layout.nodes, shape);
+  const curvatures = curves ?? letter_curvatures(edges, layout.nodes, shape);
   const routes = compute_letter_routes(edges, layout.nodes, shape, curvatures);
   const positions = compute_label_positions(edges, nodes, shape, curvatures, routes, true);
   const { paths, reservations } = print_geometry(edges, shape, curvatures, routes);
@@ -333,6 +344,8 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
   for (const [index, edge] of edges.entries()) {
     if (edge.is_self_loop) continue;
     const first = paths.get(edge.id)!;
+    const previous_penalty = penalty;
+    const previous_conflicts = conflicts;
     if (marker_obscured(first, edge.to_box, shape)) penalty += 4 * CROSSING_COST;
     for (const node of nodes) {
       if (
@@ -353,6 +366,7 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
       if (other.is_self_loop) continue;
       const second = paths.get(other.id)!;
       if (paths_cross(first, second)) {
+        crowded?.add(edge.id).add(other.id);
         // The graph crossing count excludes pairs with a common node.
         // Their clipped paths should still never braid outside that node.
         const incident =
@@ -371,8 +385,12 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
       if (separation < LABEL_LINE_H_PX) conflicts++;
       else if (separation < 2 * LABEL_LINE_H_PX) penalty += 800;
     }
+    if (penalty !== previous_penalty || conflicts !== previous_conflicts || routes.has(edge.id))
+      crowded?.add(edge.id);
   }
   for (const edge of edges) {
+    const previous_penalty = penalty;
+    const previous_conflicts = conflicts;
     const point = positions.get(edge.id);
     if (point === undefined) continue;
     const { width, height } = label_box(wrap_verb_label(edge.verb));
@@ -390,7 +408,13 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
         if (segment_or_polyline_clears(path, box, LABEL_LINE_H_PX)) conflicts++;
         else if (segment_or_polyline_clears(path, box, LABEL_LINE_H_PX / 2)) penalty += 1000;
         else if (segment_or_polyline_clears(path, box, 6)) penalty += 100;
-      } else if (!segment_or_polyline_clears(path, box, 1)) penalty += 60;
+      } else if (!segment_or_polyline_clears(path, box, 1)) {
+        // A second line through a phrase obscures which concepts it links.
+        conflicts++;
+        // Keep a gradient for refinement when every seed has conflicts.
+        penalty += 1000;
+        crowded?.add(id);
+      }
     }
     for (const end of reservations) {
       if (intersects(label, rect(end), 2)) conflicts++;
@@ -403,6 +427,7 @@ function evaluate_finalist(option: Candidate, triples: Triple[], shape: ThemeSha
     for (const other of placed) {
       if (intersects(label, other, LABEL_CLEAR_MARGIN_PX)) conflicts++;
     }
+    if (penalty !== previous_penalty || conflicts !== previous_conflicts) crowded?.add(edge.id);
     placed.push(label);
   }
   // Replace the preliminary gap score with one at the final routed scale.
@@ -496,18 +521,136 @@ function score_candidate(layout: LayoutResult, triples: Triple[]): number {
   );
 }
 
+// Each pass gets a fresh deterministic Park-Miller sequence.
+function seeded_random(): () => number {
+  let seed = 1;
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+
+// Hold the bubbles fixed and anneal just the connecting lines. Try both
+// sides of the chord at successively smaller distances. A straight arrow
+// wins a tie, so an unobstructed map does not acquire decorative bends.
+export function refine_arrows(
+  layout: LayoutResult,
+  triples: Triple[],
+  shape: ThemeShape,
+  method: Method = "current",
+): Finalist {
+  const edges = renderable_edges(triples, layout.nodes, shape);
+  const base = letter_curvatures(edges, layout.nodes, shape);
+  const initial = new Map(base);
+  for (const [id, value] of Object.entries(layout.bends ?? {})) {
+    if (base.has(id)) initial.set(id, value);
+  }
+  const candidate = { method, layout, score: score_candidate(layout, triples) };
+  const crowded = new Set<string>();
+  const start = evaluate_finalist(candidate, triples, shape, initial, crowded);
+  if (!Number.isFinite(start.score)) return start;
+  const moves = edges.flatMap((edge) => {
+    if (edge.is_self_loop || (!initial.get(edge.id) && !crowded.has(edge.id))) return [];
+    // Keep duplicate and reciprocal arrows in their separate lanes.
+    if (
+      edges.some(
+        (other) =>
+          other !== edge &&
+          ((other.from_key === edge.from_key && other.to_key === edge.to_key) ||
+            (other.to_key === edge.from_key && other.from_key === edge.to_key)),
+      )
+    )
+      return [];
+    const line = sample_cubic(edge, shape, 0);
+    const first = line[0]!,
+      last = line[line.length - 1]!;
+    const span = Math.hypot(first.x - last.x, first.y - last.y);
+    return span > 0 ? [{ edge, span }] : [];
+  });
+  const random = seeded_random();
+  let best = start,
+    current = start;
+  let best_curves = initial,
+    curves = initial;
+  let best_cost = 0,
+    cost = 0;
+  const steps = Math.min(
+    moves.length * 8,
+    Math.floor(320 * (40 / Math.max(40, edges.length)) ** 2),
+  );
+  for (let step = 0; step < steps; step++) {
+    const index = step % moves.length;
+    const round = Math.floor(step / moves.length);
+    if (!index) {
+      current = best;
+      curves = best_curves;
+      cost = best_cost;
+    }
+    const { edge, span } = moves[index]!;
+    const bend = curves.get(edge.id)!;
+    // A cubic midpoint is displaced by 3/4 of its control point offset.
+    // Finish with a cold sweep. Remove bends that only came along
+    // for the ride during an earlier move through a worse arrangement.
+    const heat = round === 7 ? 0 : 1 - step / steps;
+    const sign = round % 2 === 1 ? 1 : -1;
+    const displacement = LABEL_LINE_H_PX * (0.35 + 3 * heat * heat);
+    const value = round === 0 || !heat ? 0 : bend + (sign * displacement) / (0.75 * span);
+    if (value === bend || Math.abs(value) > MAX_CURVATURE) continue;
+    const path = sample_cubic(edge, shape, value);
+    if (marker_obscured(path, edge.to_box, shape)) continue;
+    // A steep bend can leave a side exit pointing back into the source.
+    const source = edge.from_box;
+    const dx = path[1]!.x - source.x,
+      dy = path[1]!.y - source.y;
+    const boundary = clip_boundary(source, dx, dy, shape);
+    if (Math.hypot(dx, dy) <= Math.hypot(boundary.x - source.x, boundary.y - source.y)) continue;
+    if (
+      [...layout.nodes.values()].some(
+        (box) =>
+          box !== edge.from_box &&
+          box !== edge.to_box &&
+          !segment_or_polyline_clears(path, box, LETTER_ROUTE_CLEARANCE_PX),
+      )
+    )
+      continue;
+    const trial = new Map(curves);
+    trial.set(edge.id, value);
+    const next = evaluate_finalist(candidate, triples, shape, trial);
+    if (
+      !Number.isFinite(next.score) ||
+      next.conflicts > best.conflicts ||
+      next.crossings > best.crossings ||
+      next.verb_pt < start.verb_pt ||
+      next.spacing < start.spacing
+    )
+      continue;
+    const next_cost = cost + (Math.abs(value) - Math.abs(bend)) * 0.75 * span;
+    const delta = next.score - current.score - (next_cost - cost);
+    if (next.score >= best.score && next.score - next_cost > best.score - best_cost) {
+      best = next;
+      best_curves = trial;
+      best_cost = next_cost;
+    }
+    if (delta >= 0 || (heat > 0 && random() < Math.exp(delta / (40 * heat)))) {
+      current = next;
+      curves = trial;
+      cost = next_cost;
+    }
+  }
+  const changes = [...best_curves].filter(([id, value]) => value !== base.get(id));
+  const result = { ...layout };
+  if (changes.length) result.bends = Object.fromEntries(changes);
+  else delete result.bends;
+  return { ...best, layout: result };
+}
+
 // A fixed sequence makes the same map reproducible across exports. Keep the
 // walk separate from the best printable result: a downhill step can help a
 // neighboring bubble move, but it must never become the saved result.
 function refine_layout(start: Finalist, triples: Triple[], shape: ThemeShape): Finalist {
   const keys = [...start.layout.nodes.keys()];
   if (keys.length < 3) return start;
-  // Park-Miller generator, local to this export.
-  let seed = 1;
-  function random(): number {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  }
+  const random = seeded_random();
 
   let current = start;
   let best = start;
@@ -632,6 +775,8 @@ export function letter_candidates(
     if (index) ranked[index] = refine_layout(ranked[index]!, triples, shape);
   }
   ranked.sort((a, b) => a.conflicts - b.conflicts || b.score - a.score);
+  const winner = ranked[0]!;
+  ranked[0] = refine_arrows(winner.layout, triples, shape, winner.method);
   return ranked;
 }
 
@@ -657,7 +802,7 @@ export function refine_positions(
     shape,
   );
   if (!Number.isFinite(start.score)) return undefined;
-  return refine_layout(start, triples, shape);
+  return refine_arrows(refine_layout(start, triples, shape).layout, triples, shape);
 }
 
 // Saved coordinates are ordinary drag overrides. Only remeasure the bubbles

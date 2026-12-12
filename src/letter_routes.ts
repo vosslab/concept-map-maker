@@ -7,6 +7,7 @@
 
 import type { NodeBox, Point } from "./edge_geometry";
 import {
+  approach_tip,
   assign_curvatures,
   clip_boundary,
   cubic_point,
@@ -272,7 +273,7 @@ function clipped_route(edge: RouteEdge, points: Point[], shape: ThemeShape): Poi
   );
   const route = points.slice();
   route[0] = start;
-  route[route.length - 1] = end;
+  route[route.length - 1] = approach_tip(penultimate_waypoint, end, edge.to_box, shape);
   return route;
 }
 

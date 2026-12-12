@@ -143,7 +143,11 @@ export interface AppState {
   remove_triple: (id: string) => void;
   set_title: (title: string) => void;
   set_theme: (patch: Partial<Theme>) => void;
-  set_arrangement: (positions: CmapDocument["overrides"], wrapped: boolean) => void;
+  set_arrangement: (
+    positions: CmapDocument["overrides"],
+    wrapped: boolean,
+    bends?: CmapDocument["bends"],
+  ) => void;
   set_override: (key: ConceptKey, position: Position) => void;
   replace_document: (next: CmapDocument) => void;
   bulk_insert_triples: (rows: TripleFields[]) => string[];
@@ -163,6 +167,7 @@ function own_document(source: CmapDocument): CmapDocument {
   }
   return {
     ...source,
+    ...(source.bends ? { bends: markRaw(Object.freeze({ ...source.bends })) } : {}),
     triples: source.triples.map((triple) => ({ ...triple })),
     overrides: freeze_overrides(overrides),
     theme: { ...source.theme },
@@ -577,6 +582,7 @@ function build_state(
     set_doc((draft) => {
       const triple = draft.triples.find((row) => row.id === id);
       if (triple === undefined) return;
+      delete draft.bends;
       if (patch.from !== undefined) triple.from = patch.from;
       if (patch.verb !== undefined) triple.verb = patch.verb;
       if (patch.to !== undefined) triple.to = patch.to;
@@ -586,6 +592,7 @@ function build_state(
   const add_triple = (fields?: TripleFields): string => {
     const row = make_triple(fields);
     set_doc((draft) => {
+      delete draft.bends;
       draft.triples.push(row);
     });
     return row.id;
@@ -594,6 +601,7 @@ function build_state(
   const remove_triple = (id: string): void => {
     set_doc((draft) => {
       const index = draft.triples.findIndex((row) => row.id === id);
+      delete draft.bends;
       if (index !== -1) draft.triples.splice(index, 1);
     });
   };
@@ -606,18 +614,27 @@ function build_state(
 
   const set_theme = (patch: Partial<Theme>): void => {
     set_doc((draft) => {
-      if (patch.shape !== undefined) draft.theme.shape = patch.shape;
+      if (patch.shape !== undefined && patch.shape !== draft.theme.shape) {
+        draft.theme.shape = patch.shape;
+        delete draft.bends;
+      }
       if (patch.palette !== undefined) draft.theme.palette = patch.palette;
     });
   };
 
-  const set_arrangement = (positions: CmapDocument["overrides"], wrapped: boolean): void => {
+  const set_arrangement = (
+    positions: CmapDocument["overrides"],
+    wrapped: boolean,
+    bends?: CmapDocument["bends"],
+  ): void => {
     const overrides = empty_overrides();
     for (const [key, { x, y }] of Object.entries(positions))
       overrides[key] = Object.freeze({ x, y });
     set_doc((draft) => {
       draft.overrides = freeze_overrides(overrides);
       draft.wrapped = wrapped;
+      if (bends) draft.bends = markRaw(Object.freeze({ ...bends }));
+      else delete draft.bends;
     });
   };
 
@@ -625,6 +642,7 @@ function build_state(
     set_doc((draft) => {
       const previous = draft.overrides[key];
       if (previous?.x === position.x && previous.y === position.y) return;
+      delete draft.bends;
       const overrides = Object.assign(empty_overrides(), draft.overrides);
       overrides[key] = Object.freeze({ ...position });
       draft.overrides = freeze_overrides(overrides);
@@ -648,6 +666,7 @@ function build_state(
       const index = draft.triples.findIndex((row) => row.id === id);
       const source = draft.triples[index];
       if (source === undefined) return;
+      delete draft.bends;
       source.to = to;
       const row = make_triple({ from: to });
       draft.triples.splice(index + 1, 0, row);
@@ -659,6 +678,7 @@ function build_state(
   const bulk_insert_triples = (rows: TripleFields[]): string[] => {
     const new_rows = rows.map(make_triple);
     set_doc((draft) => {
+      delete draft.bends;
       for (const row of new_rows) {
         draft.triples.push(row);
       }

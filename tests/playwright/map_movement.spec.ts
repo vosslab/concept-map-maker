@@ -6,8 +6,8 @@ import { expect, test } from "@playwright/test";
 import type { Locator } from "@playwright/test";
 import { platform } from "node:process";
 
-import { parse_document } from "../../src/document_codec";
-import type { Position } from "../../src/types";
+import { empty_document, parse_document } from "../../src/document_codec";
+import type { CmapDocument, Position } from "../../src/types";
 import { enter_triple } from "./helpers";
 
 const AUTOSAVE_KEY = "concept-map-maker:document";
@@ -116,4 +116,38 @@ test("arrange and refine preserve connections, undo manual starting positions an
   await undo.click();
   await expect.poll(positions).toEqual(refined);
   await expect(labels.locator("tspan").first()).toBeVisible();
+});
+
+test("Arrows changes a grazing path, leaves positions alone and survives undo and reload", async ({
+  page,
+}) => {
+  const doc = empty_document();
+  doc.theme.shape = "rect";
+  doc.triples = [{ id: "edge", from: "first idea", verb: "affects", to: "other idea" }];
+  doc.overrides = { "first idea": { x: 85, y: 60 }, "other idea": { x: 315, y: 152 } };
+  await page.goto("/");
+  await page.evaluate(
+    ([key, text]) => localStorage.setItem(key!, text!),
+    [AUTOSAVE_KEY, JSON.stringify(doc)],
+  );
+  await page.reload();
+  const tools = page.getByRole("group", { name: "Map layout" });
+  const arrow = page.locator('path[marker-end="url(#cmap-arrow)"]');
+  const original = await arrow.getAttribute("d");
+  const adjust = tools.getByRole("button", { name: "Arrows", exact: true });
+  await adjust.click();
+  await expect(arrow).not.toHaveAttribute("d", original!);
+  const improved = await arrow.getAttribute("d");
+  await tools.getByRole("button", { name: "Undo layout" }).click();
+  await expect(arrow).toHaveAttribute("d", original!);
+  await adjust.click();
+  const saved = async (): Promise<CmapDocument> =>
+    parse_document((await page.evaluate((key) => localStorage.getItem(key), AUTOSAVE_KEY))!);
+  await expect.poll(async () => (await saved()).bends?.edge).toBeDefined();
+  expect((await saved()).overrides).toEqual(doc.overrides);
+  await page.reload();
+  await expect(arrow).toHaveAttribute("d", improved!);
+  await page.getByRole("combobox", { name: "Move concept" }).selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Move left" }).click();
+  await expect.poll(async () => (await saved()).bends).toBeUndefined();
 });

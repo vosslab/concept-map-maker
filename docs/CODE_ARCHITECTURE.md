@@ -157,14 +157,12 @@ arrows that share a bubble.
 tree and tries swapping sibling branches to shorten connections between them. It also
 tries a tree rooted at the sole origin when that differs from the graph center.
 Both center-out and spring layouts use these seeds. Each method stops after finding
-ten conflict-free candidates with
-readable type. This bounds the work on clear maps, but a later candidate could score higher.
+ten conflict-free candidates with readable type. This bounds the work on clear maps, but a later candidate could score higher.
 
 Simulated annealing starts with the highest-scoring layout. If crossings remain,
 a finalist with fewer crossings can also enter. Below the 7 pt target, the largest
 type available without more crossings gets a trial too. A seeded shuffle visits
-bubbles in turn.
-Early moves can swap neighbors to untangle branches. As the temperature falls, shifts
+bubbles in turn. Early moves can swap neighbors to untangle branches. As the temperature falls, shifts
 get smaller and the search becomes less likely to accept a lower score. Each sweep
 restarts from the best printable layout. The trial budget falls for large graphs
 because routing checks compare pairs of arrows.
@@ -173,6 +171,15 @@ The search reapplies spacing and checks the routed paths at print scale. It coun
 crossing pair once, excluding arrows with a shared endpoint. Within a run, a trial replaces
 the best layout only if it scores higher, preserves type size and spacing fitness, and adds no
 crossing pairs or conflicts to the totals.
+
+The winning layout and the **Arrows** button share a second annealing pass.
+It changes the signed curvature of crowded or bent links, keeps positions fixed
+and rechecks the routed map after each proposal. A final cold sweep tests straight
+segments again. Self-loops, duplicates and reciprocal pairs keep their own routing.
+The canvas uses the same curvature overrides as the scorer. The optional `bends`
+field in project JSON stores only changed values by triple ID. Undo restores those
+values with the positions. Geometry edits clear them before the next render.
+
 See the [export guide](USAGE.md#render-csv-over-http)
 for page sizing, spacing limits and recovery.
 

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   edge_path,
   marker_obscured,
+  approach_tip,
   self_loop_path,
   assign_curvatures,
   place_edge_label,
@@ -292,4 +293,8 @@ test("an arrow arriving nearly tangent to a flat edge loses one corner of the ma
   const tip = { x: 0, y: -20 };
   assert.equal(marker_obscured([{ x: -40, y: -23 }, tip], box, "rounded"), true);
   assert.equal(marker_obscured([{ x: 0, y: -60 }, tip], box, "rounded"), false);
+  const turn = { x: -40, y: -33 };
+  const adjusted = approach_tip(turn, tip, box, "rounded");
+  assert.equal(adjusted.y, -20);
+  assert.equal(marker_obscured([turn, adjusted], box, "rounded"), false);
 });

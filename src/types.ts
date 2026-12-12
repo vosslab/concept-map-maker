@@ -45,6 +45,8 @@ export interface CmapDocument {
   overrides: Record<ConceptKey, Position>;
   // Projects arranged with the layout tools use wrapped labels and print routing.
   wrapped?: boolean;
+  // Only the connections changed by arrow refinement, keyed by triple ID.
+  bends?: Record<string, number>;
   theme: Theme;
 }
 

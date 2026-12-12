@@ -31,6 +31,7 @@ Use **Undo** to compare with your starting point.
 | Center out | Groups branches around a central concept. |
 | Spring | Pulls connected bubbles together and spreads out crowded ones. |
 | Refine | Starts from the current positions and tries small moves and nearby swaps. |
+| Arrows | Tries different curves while keeping every bubble in place. |
 | Reset | Clears manual positions and restores the default editor layout. |
 | Undo | Steps back one layout change, including a reset. |
 
@@ -38,9 +39,14 @@ The readout counts crossing arrow pairs that have no shared endpoint and estimat
 the size of the connecting words on Letter paper. A low crossing count helps, but
 you still need to read each connection as a sentence.
 
-Save the project as JSON to keep the positions and wrapped labels. CSV stores the
-connections only. Moving a bubble by hand, editing the connections or reopening the
-project starts a new layout history.
+Use **Arrows** when two lines are hard to tell apart or an arrowhead grazes a bubble.
+Try **Undo** to compare the routes. If the bubbles are too close, make room with
+**Refine** or move a bubble first.
+
+Save the project as JSON to keep the positions, wrapped labels and adjusted curves.
+CSV stores the connections only. Moving a bubble, editing a connection or changing
+the bubble shape clears the saved curves so the app can route the new map.
+Those changes and reopening the project also start a new layout history.
 
 ### Render a directory of CSVs
 
@@ -115,8 +121,10 @@ still cross, it also tries the finalist with the fewest crossings. If the connec
 words are small, it tries a larger-print alternative with no extra crossings. Within
 each layout it keeps a change only if the score improves without shrinking the type,
 lowering the spacing score or increasing the number of conflicts or crossing arrow pairs.
-The same CSV and theme produce the same sequence of moves. This step runs automatically
-and leaves the editor layout alone.
+The last pass holds every bubble still and tries different curves. It checks the
+connecting words, arrowheads and neighboring lines again. It prefers a straighter
+line when a bend adds nothing. The same CSV and theme produce the same sequence
+of moves. Letter export leaves the editor layout alone.
 
 For a crowded map, omit `page=letter` to export a native-size PDF or SVG. Print on larger
 paper or simplify the map before retrying Letter export.

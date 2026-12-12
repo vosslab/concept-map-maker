@@ -131,6 +131,8 @@ export interface LayoutResult {
   height: number;
   // Extra export-only white space outside map geometry.
   export_padding?: number;
+  // Optimized changes to the default routing, keyed by triple ID.
+  bends?: Record<string, number>;
 }
 
 // The two rank directions required by the editor and print-only layouts.

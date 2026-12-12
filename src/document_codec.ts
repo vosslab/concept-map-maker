@@ -6,6 +6,7 @@
 // migrations live here behind the version gate.
 
 import type { CmapDocument, Triple, Position, Theme } from "./types";
+import { MAX_CURVATURE } from "./edge_routing";
 import { is_palette } from "./palettes";
 import { concept_key } from "./types";
 
@@ -119,6 +120,22 @@ function validate_theme(raw: unknown): Theme {
   return theme;
 }
 
+function validated_bends(raw: unknown, triples: Triple[]): Pick<CmapDocument, "bends"> {
+  if (raw === undefined) return {};
+  const ids = new Set(triples.map((row) => row.id));
+  const entries = Object.entries(require_object(raw, "bends")).filter(([id]) => ids.has(id));
+  if (!entries.length) return {};
+  const bends = Object.fromEntries(
+    entries.map(([id, value]) => {
+      const bend = require_number(value, "bend");
+      if (Math.abs(bend) > MAX_CURVATURE)
+        throw new Error("Invalid document: arrow curvature out of range.");
+      return [id, bend];
+    }),
+  );
+  return { bends };
+}
+
 function validate_overrides(raw: unknown): Record<string, Position> {
   const obj = require_object(raw, "overrides");
   const overrides = empty_overrides();
@@ -220,6 +237,7 @@ export function parse_document(json_text: string): CmapDocument {
     title,
     triples,
     overrides: pruned_overrides,
+    ...validated_bends(obj.bends, triples),
     ...(obj.wrapped ? { wrapped: true } : {}),
     theme,
   };
@@ -240,6 +258,7 @@ export function serialize_document(doc: CmapDocument): string {
     title: doc.title,
     triples: doc.triples,
     overrides: pruned_overrides,
+    ...validated_bends(doc.bends, doc.triples),
     ...(doc.wrapped ? { wrapped: true } : {}),
     theme: doc.theme,
   };

@@ -215,6 +215,30 @@ export function marker_obscured(path: Point[], target: NodeBox, shape: ThemeShap
   return false;
 }
 
+// On a sharp turn the last leg may approach almost parallel to the
+// target's border. Aim at the closest point on the rounded rectangle
+// instead of continuing to aim along the original center-to-center line.
+export function approach_tip(back: Point, tip: Point, target: NodeBox, shape: ThemeShape): Point {
+  if (!marker_obscured([back, tip], target, shape)) return tip;
+  const dx = back.x - target.x,
+    dy = back.y - target.y;
+  if (shape === "oval") return clip_boundary(target, dx, dy, shape);
+  const r = Math.min(
+    target.w / 2,
+    target.h / 2,
+    shape === "capsule" ? target.h / 2 : SHAPE_REGISTRY[shape].corner_radius,
+  );
+  const clamp = (x: number, half: number): number => Math.max(r - half, Math.min(half - r, x));
+  const x = clamp(dx, target.w / 2),
+    y = clamp(dy, target.h / 2);
+  const distance = Math.hypot(dx - x, dy - y);
+  if (distance <= r) return tip;
+  return {
+    x: target.x + x + ((dx - x) * r) / distance,
+    y: target.y + y + ((dy - y) * r) / distance,
+  };
+}
+
 //============================================
 // edge_path
 //============================================
@@ -239,12 +263,12 @@ export function edge_path(
   // A shared source can have a reserved exit on its flank. Aim the
   // arrowhead from that actual exit so a straight link stays straight.
   const start = departure ?? clip_boundary(from_box, dir_x, dir_y, shape);
-  const end = departure
+  const chord_end = departure
     ? clip_boundary(to_box, start.x - to_box.x, start.y - to_box.y, shape)
     : clip_boundary(to_box, -dir_x, -dir_y, shape);
   // segment vector between the two clipped endpoints
-  const seg_x = end.x - start.x;
-  const seg_y = end.y - start.y;
+  const seg_x = chord_end.x - start.x;
+  const seg_y = chord_end.y - start.y;
   const length = Math.hypot(seg_x, seg_y);
   // perpendicular unit vector (rotate segment 90 degrees); guard zero length
   let perp_x = 0;
@@ -261,6 +285,7 @@ export function edge_path(
   const c1_y = start.y + seg_y / 3 + perp_y * offset;
   const c2_x = start.x + (seg_x * 2) / 3 + perp_x * offset;
   const c2_y = start.y + (seg_y * 2) / 3 + perp_y * offset;
+  const end = curvature ? approach_tip({ x: c2_x, y: c2_y }, chord_end, to_box, shape) : chord_end;
   // label anchor: evaluate the cubic at t = 0.5
   const mid = cubic_point(start.x, start.y, c1_x, c1_y, c2_x, c2_y, end.x, end.y, 0.5);
   // assemble the SVG path; round coordinates to keep output compact and stable

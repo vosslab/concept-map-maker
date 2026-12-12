@@ -9,7 +9,17 @@
   Test both crowded branches and naturally separated arrows.
 - Try different branch orders and centers before refining up to three finalists.
   Score routed crossings and lines that obscure another arrow's stem or tip.
-  Crossing pairs without a shared endpoint fell from 126 to 26 across 24 BIOL 301 maps.
+  Check arrowhead corners against the target shape. CMM's estimated count of crossing
+  pairs without a shared endpoint fell from 126 to 30 across 24 BIOL 301 maps.
+  Denser sampling of the final SVGs found 32 such pairs.
+- Add **Arrows** to refine the curves while keeping every bubble fixed. Run the same
+  seeded annealing pass after placement for Letter exports and layout tools. Save
+  changed curves in project JSON and restore them with Undo. Clear stale curves when
+  a bubble moves, a connection changes or the bubble shape changes.
+  Aim tight curves from the last bend and move connecting words along their
+  own line when another arrow passes through the phrase. With all bubbles fixed,
+  refinement changed 84 of 818 paths and cleared five grazing tips and one line
+  through an unrelated phrase box.
 
 - Add layout buttons to the map pane. Students can compare arrangements, refine their
   own positions, reset the map and undo layout changes. Save positions and wrapped

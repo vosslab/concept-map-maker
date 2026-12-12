@@ -320,7 +320,7 @@ export function App(): JSX.Element {
           {/* Inject the themed, draggable ConceptNode into the canvas node slot. */}
           <MapCanvas
             state={state}
-            letter_layout={letter_layout || state.doc.wrapped === true}
+            letter_layout={letter_layout || state.doc.wrapped === true || Boolean(state.doc.bends)}
             node_slot={(key, box) => <ConceptNode conceptKey={key} box={box} state={state} />}
             svg_ref={(el) => set_svg_el(el)}
           />

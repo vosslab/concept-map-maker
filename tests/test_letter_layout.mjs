@@ -4,12 +4,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { clarify_labels } from "../src/letter_labels.ts";
+import { marker_obscured } from "../src/edge_geometry.ts";
 import { renderable_edges } from "../src/edge_routing.ts";
 import { label_box, wrap_verb_label } from "../src/label_wrap.ts";
 import { compute_label_positions } from "../src/label_layout.ts";
 import { letter_curvatures, sample_cubic } from "../src/letter_routes.ts";
 import { MIN_BUBBLE_GAP_PT, points_per_unit } from "../src/letter_spacing.ts";
-import { compute_letter_layout, spacing_fitness, letter_candidates } from "../src/letter_layout.ts";
+import {
+  compute_letter_layout,
+  spacing_fitness,
+  letter_candidates,
+  refine_arrows,
+} from "../src/letter_layout.ts";
 
 function node_bounds_overlap(left, right) {
   const left_edge = left.x - left.w / 2;
@@ -241,4 +248,56 @@ test("well-separated arrows keep their natural direction on a capsule", () => {
     assert.ok(Math.abs(start.x * edge.to_box.y - start.y * edge.to_box.x) < 1e-8);
     assert.ok(Math.abs(Math.hypot(start.x - 40, start.y) - 20) < 1e-8);
   }
+});
+
+test("curve refinement clears a grazing arrowhead without moving bubbles or bending a clear link", () => {
+  const row = { id: "edge", from: "a", verb: "affects", to: "b" };
+  const nodes = new Map([
+    ["a", { x: 85, y: 60, w: 130, h: 40, label: "a" }],
+    ["b", { x: 315, y: 152, w: 130, h: 40, label: "b" }],
+  ]);
+  const layout = { nodes, width: 400, height: 212 };
+  const original = structuredClone(layout);
+  const [edge] = renderable_edges([row], nodes, "rect");
+  assert.ok(marker_obscured(sample_cubic(edge, "rect", 0), edge.to_box, "rect"));
+  const result = refine_arrows(layout, [row], "rect");
+  assert.deepEqual(result.layout.nodes, original.nodes);
+  assert.deepEqual(layout, original);
+  const curve = result.layout.bends.edge;
+  assert.ok(!marker_obscured(sample_cubic(edge, "rect", curve), edge.to_box, "rect"));
+  assert.deepEqual(refine_arrows(layout, [row], "rect"), result);
+  nodes.get("b").y = 60;
+  assert.equal(refine_arrows(layout, [row], "rect").layout.bends, undefined);
+});
+
+test("a detour beside a parallel arrow leaves the phrase attached to only its own line", () => {
+  const edges = [
+    { id: "a", verb: "contains" },
+    { id: "b", verb: "has" },
+  ];
+  const paths = new Map([
+    [
+      "a",
+      [
+        { x: 0, y: 0 },
+        { x: 0, y: 120 },
+      ],
+    ],
+    [
+      "b",
+      [
+        { x: 18, y: 0 },
+        { x: 18, y: 120 },
+      ],
+    ],
+  ]);
+  const positions = new Map([
+    ["a", { x: 0, y: 30 }],
+    ["b", { x: 18, y: 90 }],
+  ]);
+  clarify_labels(edges, positions, paths, []);
+  const { width } = label_box(wrap_verb_label("contains"));
+  const offset = positions.get("a").x;
+  assert.ok(Math.abs(offset) < width / 2);
+  assert.ok(offset + width / 2 < 18);
 });

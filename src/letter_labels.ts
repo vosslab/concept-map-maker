@@ -80,16 +80,32 @@ export function clarify_labels(
       }
     }
     samples.sort((a, b) => distance(a) - distance(b));
-    for (const point of samples) {
-      if (
-        label_min_clearance(point.x, point.y, label.w / 2, label.h / 2, fixed) <
-        LABEL_CLEAR_MARGIN_PX
-      )
-        continue;
-      if (!unambiguous({ ...label, ...point })) continue;
-      Object.assign(label, point);
-      positions.set(id, point);
-      break;
+    // If a detour cuts across the words, a small shift across their own
+    // line can clear it. Keep that line inside the label and prefer a
+    // centered label whenever a position along the path is available.
+    const fits = (point: Point): boolean =>
+      label_min_clearance(point.x, point.y, label.w / 2, label.h / 2, fixed) >=
+        LABEL_CLEAR_MARGIN_PX && unambiguous({ ...label, ...point });
+    let choice = samples.find(fits);
+    if (!choice) {
+      const dx = label.w / 2 - LABEL_CLEAR_MARGIN_PX;
+      const dy = label.h / 2 - LABEL_CLEAR_MARGIN_PX;
+      for (const fraction of [0.5, 1]) {
+        for (const { x, y } of samples) {
+          choice = [
+            { x: x + fraction * dx, y },
+            { x: x - fraction * dx, y },
+            { x, y: y + fraction * dy },
+            { x, y: y - fraction * dy },
+          ].find(fits);
+          if (choice) break;
+        }
+        if (choice) break;
+      }
+    }
+    if (choice) {
+      Object.assign(label, choice);
+      positions.set(id, choice);
     }
   }
 }
