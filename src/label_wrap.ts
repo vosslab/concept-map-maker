@@ -4,22 +4,22 @@
 // renderer (src/concept_edge.tsx), and the label placement helper
 // (src/edge_geometry.ts) all import from here so the wrapped text dimensions
 // used to reserve graph space, render tspans, and place labels cannot drift.
-// Zero DOM or Solid imports; this module is pure TypeScript.
+import { MAP_FAMILY, map_width } from "./map_text";
 
-// Verb/edge label font size in pixels. The single source of truth for the
-// rendered font-size and the char-advance estimate below, so the rendered font
-// and the wrap/size math stay linked.
-export const LABEL_FONT_SIZE_PX = 12;
-
-// Estimated character advance width at the 12px web-safe label font.
+export const LABEL_FONT_SIZE_PX = 14;
+// Fallback advance for non-browser tests.
 export const LABEL_CHAR_W_PX = 6.6;
+const VERB_FONT = `${LABEL_FONT_SIZE_PX}px ${MAP_FAMILY}`;
+
+function line_width_px(text: string): number {
+  return map_width(text, VERB_FONT, LABEL_CHAR_W_PX);
+}
 
 // Extra clearance padding (px) added around the label AABB when placing it, so
 // a placed label keeps a small visual gap from a bubble rather than touching it.
 export const LABEL_CLEAR_MARGIN_PX = 4;
 
-// Line-box height for a 12px label.
-export const LABEL_LINE_H_PX = 14;
+export const LABEL_LINE_H_PX = 16;
 
 // Wrap target: approximately 12-13 chars before starting a new line.
 export const LABEL_MAX_LINE_PX = 84;
@@ -62,7 +62,7 @@ export function wrap_verb_label(verb: string): string[] {
     } else {
       // Check if appending this word keeps us within the max line width.
       const candidate = current_line + " " + word;
-      const candidate_width = candidate.length * LABEL_CHAR_W_PX;
+      const candidate_width = line_width_px(candidate);
       if (candidate_width <= LABEL_MAX_LINE_PX) {
         current_line = candidate;
       } else {
@@ -107,7 +107,7 @@ export function label_box(lines: string[]): { width: number; height: number } {
   // Find the longest line width in pixels.
   let max_width = 0;
   for (const line of lines) {
-    const line_width = line.length * LABEL_CHAR_W_PX;
+    const line_width = line_width_px(line);
     if (line_width > max_width) {
       max_width = line_width;
     }

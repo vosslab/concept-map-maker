@@ -71,6 +71,8 @@ color values for edges, arrowheads, and node borders/labels.
   edges and nodes.
 - [src/concept_node.tsx](../src/concept_node.tsx) - draggable themed bubble; drag end
   stores a position override.
+- [src/arrowheads.ts](../src/arrowheads.ts) - common silhouettes, marker dimensions and
+  palette colors for the picker, map and print renderer.
 - [src/concept_edge.tsx](../src/concept_edge.tsx) - curved edge with arrowhead and hover
   highlight.
 
@@ -108,6 +110,14 @@ color values for edges, arrowheads, and node borders/labels.
   for each fill using relative luminance.
 - [src/templates.ts](../src/templates.ts) - prefilled example concept maps (`TemplateEntry`,
   `TEMPLATES`) as inline `CmapDocument` objects. Pure data module; no Solid or DOM imports.
+- [src/map_fonts.ts](../src/map_fonts.ts) loads the [bundled faces](../src/fonts/README.md)
+  before the first layout. SVG snapshots include the map faces in use and their
+  licenses. The PDF renderer waits for the new page's fonts before printing.
+- [src/map_text.ts](../src/map_text.ts) measures concepts and phrases with the
+  shared canvas. A concept wider than 144 SVG units uses IBM Plex Sans Condensed
+  if that brings it within the limit or saves at least 5% of the line width.
+  Browser layout and drawing use the same family decision. Headless Node unit
+  tests without a DOM use estimated widths.
 - [src/measure_text.ts](../src/measure_text.ts) - pixel-accurate text width measurement
   via a shared offscreen canvas context. Used by the triples table to autosize each column
   to the widest committed value at commit time (not per keystroke).

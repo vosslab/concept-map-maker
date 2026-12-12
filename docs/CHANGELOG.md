@@ -4,6 +4,24 @@
 
 ### Additions and New Features
 
+- Add Triangle, Dart, Chevron and Leaf to the map theme picker. Save the choice
+  with the project and match the arrows to the bubble palette. Keep the starter
+  panel below the controls on narrow screens. Select a repeatable style for each
+  Letter CSV export.
+- Enlarge arrowheads to 16 by 14 map units. Keep their size steady on hover.
+  Check the angle at the bubble boundary and reserve room for rotated wings
+  when placing connecting words. Give a layout with fewer crossings a chance
+  to clear any remaining conflicts in refinement before choosing a winner.
+
+- Use Atkinson Hyperlegible Next in the editor and on the map. Measure labels
+  in both faces when they exceed the line width. Use IBM Plex Sans Condensed
+  when it avoids wrapping or saves at least 5% of the width. Keep connecting
+  phrases in Atkinson. Increase concept and phrase sizes to 16 and 14 SVG units
+  and reserve space for both label halos on parallel arrows.
+- Bundle fonts and licenses for offline use. Embed the map faces in standalone
+  SVGs and wait for them before printing PDFs. Check that narrow and wide
+  labels of equal length select the right font in an isolated browser page.
+
 - Spread crowded outgoing arrows along the sides of a bubble in the editor and
   exports. Clip stems and arrowheads against the rendered rounded and capsule shapes.
   Test both crowded branches and naturally separated arrows.

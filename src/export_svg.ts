@@ -9,6 +9,7 @@
 //   download_svg(svg, state, filename): Promise<void>
 //   download_png(svg, state, filename, scale?): Promise<void>
 
+import { embed_map_fonts } from "./map_fonts";
 import { flush } from "solid-js";
 
 import type { AppState } from "./app_state";
@@ -121,6 +122,7 @@ function build_svg_snapshot(
 
   // remove all interactive / presentation-mode attributes from every element
   strip_interactive_attrs(clone);
+  embed_map_fonts(clone);
 
   // set viewBox, width, and height on the clone root so it opens standalone
   const view_box = `${extent.min_x} ${extent.min_y} ${extent.width} ${extent.height}`;

@@ -17,13 +17,22 @@
 // Pan/zoom/reset (ephemeral, never saved): wheel zooms around the cursor,
 // dragging the background pans, double-click resets to the identity view.
 
+import { concept_family, CONCEPT_SIZE } from "./map_text";
 import { For, createMemo, createSignal, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import type { AppState } from "./app_state";
 import type { ConceptKey } from "./types";
 import type { NodeBox, Point } from "./edge_geometry";
-import { assign_curvatures, MARKER_REF_X, MARKER_SIZE } from "./edge_geometry";
+import {
+  ARROWHEADS,
+  DEFAULT_ARROWHEAD,
+  HEAD_LENGTH,
+  HEAD_HALF_HEIGHT,
+  HEAD_VIEWBOX,
+  arrow_ink,
+} from "./arrowheads";
+import { assign_curvatures } from "./edge_geometry";
 import { compute_route_curvatures, renderable_edges } from "./edge_routing";
 import { compute_letter_routes, letter_curvatures } from "./letter_routes";
 import { compute_label_positions } from "./label_layout";
@@ -36,16 +45,6 @@ import { client_to_svg_point } from "./svg_coordinates";
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 5;
 const ZOOM_STEP = 1.0015;
-
-// Marker geometry. The arrowhead is a small triangle drawn in marker space and
-// oriented along the path direction; the two ids differ only in fill color.
-// These match the edge stroke colors in concept_edge.tsx so the arrowhead and
-// its path read as one. Dark-mode screen variants keep them light enough to see
-// on a dark pane; export forces light (map_is_dark() returns false on export).
-const ARROW_COLOR = "#6a6a6a";
-const ARROW_HIGHLIGHT_COLOR = "#1565c0";
-const ARROW_COLOR_DARK = "#9a9a9a";
-const ARROW_HIGHLIGHT_COLOR_DARK = "#5aabff";
 
 // The ephemeral pan/zoom viewport transform. scale is uniform; tx/ty are root
 // SVG user-unit translations applied after scaling. This is render state only;
@@ -90,8 +89,8 @@ function default_node(key: ConceptKey, box: () => NodeBox): JSX.Element {
         y={box().y}
         text-anchor="middle"
         dominant-baseline="middle"
-        font-family="Helvetica, Arial, sans-serif"
-        font-size="14"
+        font-family={concept_family(key)}
+        font-size={String(CONCEPT_SIZE)}
         fill="#2a2a2a"
       >
         {key}
@@ -128,11 +127,28 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
   // bubble (override-aware).
   const node_box_list = (): NodeBox[] => Array.from(node_boxes().values());
 
-  // arrowhead marker fills, switched on the resolved map theme so they match the
-  // edge stroke colors. Export forces light via map_is_dark() returning false.
-  const arrow_fill = (): string => (map_is_dark() ? ARROW_COLOR_DARK : ARROW_COLOR);
-  const arrow_highlight_fill = (): string =>
-    map_is_dark() ? ARROW_HIGHLIGHT_COLOR_DARK : ARROW_HIGHLIGHT_COLOR;
+  // Fixed map units keep the same footprint when a highlighted shaft thickens.
+  const arrow_path = (): string =>
+    ARROWHEADS[props.state.doc.theme.arrowhead ?? DEFAULT_ARROWHEAD].path;
+  function marker(id: string, highlighted: boolean): JSX.Element {
+    return (
+      <marker
+        id={id}
+        viewBox={HEAD_VIEWBOX}
+        refX={HEAD_LENGTH}
+        refY={HEAD_HALF_HEIGHT}
+        markerUnits="userSpaceOnUse"
+        markerWidth={HEAD_LENGTH}
+        markerHeight={HEAD_HALF_HEIGHT * 2}
+        orient="auto"
+      >
+        <path
+          d={arrow_path()}
+          fill={arrow_ink(props.state.doc.theme.palette, map_is_dark(), highlighted)}
+        />
+      </marker>
+    );
+  }
 
   // the initial (untransformed) viewBox from the rendered extent plus padding;
   // the viewport <g> transform pans/zooms within this fixed coordinate space
@@ -300,31 +316,9 @@ export function MapCanvas(props: MapCanvasProps): JSX.Element {
       onPointerCancel={end_pan}
       onDblClick={on_double_click}
     >
-      {/* Arrowhead markers: a normal gray triangle and a highlight-colored one.
-          Both auto-orient along the path so the head points at the target. */}
       <defs>
-        <marker
-          id={ARROW_MARKER_ID}
-          viewBox="0 0 10 10"
-          refX={MARKER_REF_X}
-          refY={5}
-          markerWidth={MARKER_SIZE}
-          markerHeight={MARKER_SIZE}
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill={arrow_fill()} />
-        </marker>
-        <marker
-          id={ARROW_HIGHLIGHT_MARKER_ID}
-          viewBox="0 0 10 10"
-          refX={MARKER_REF_X}
-          refY={5}
-          markerWidth={MARKER_SIZE}
-          markerHeight={MARKER_SIZE}
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill={arrow_highlight_fill()} />
-        </marker>
+        {marker(ARROW_MARKER_ID, false)}
+        {marker(ARROW_HIGHLIGHT_MARKER_ID, true)}
       </defs>
 
       {/* The single pan/zoom viewport group. Export strips this transform to

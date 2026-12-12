@@ -4,6 +4,7 @@
 // Every other package imports its types and the concept_key normalizer from
 // here, so it is the frozen contract for the whole codebase.
 
+import type { Arrowhead } from "./arrowheads";
 import type { ThemePalette } from "./palettes";
 export type { ThemePalette } from "./palettes";
 
@@ -28,6 +29,7 @@ export type ThemeShape = "rounded" | "rect" | "oval" | "capsule";
 export interface Theme {
   shape: ThemeShape;
   palette: ThemePalette;
+  arrowhead?: Arrowhead;
 }
 
 // A drag-adjusted bubble position, keyed by ConceptKey in CmapDocument.overrides.

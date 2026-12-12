@@ -618,6 +618,7 @@ function build_state(
         draft.theme.shape = patch.shape;
         delete draft.bends;
       }
+      if (patch.arrowhead !== undefined) draft.theme.arrowhead = patch.arrowhead;
       if (patch.palette !== undefined) draft.theme.palette = patch.palette;
     });
   };

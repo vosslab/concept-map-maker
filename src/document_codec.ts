@@ -7,6 +7,7 @@
 
 import type { CmapDocument, Triple, Position, Theme } from "./types";
 import { MAX_CURVATURE } from "./edge_routing";
+import { is_arrowhead } from "./arrowheads";
 import { is_palette } from "./palettes";
 import { concept_key } from "./types";
 
@@ -117,6 +118,10 @@ function validate_theme(raw: unknown): Theme {
     throw new Error(`Invalid document: theme.palette "${palette}" is not a known palette.`);
   }
   const theme: Theme = { shape, palette };
+  if (obj.arrowhead !== undefined) {
+    if (!is_arrowhead(obj.arrowhead)) throw new Error("Invalid document: unknown theme.arrowhead.");
+    theme.arrowhead = obj.arrowhead;
+  }
   return theme;
 }
 

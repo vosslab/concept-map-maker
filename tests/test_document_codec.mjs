@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { ARROWHEAD_CHOICES } from "../src/arrowheads.ts";
 import { PALETTES } from "../src/palettes.ts";
 import { empty_document, parse_document, serialize_document } from "../src/document_codec.ts";
 
@@ -18,6 +19,16 @@ test("empty_document is a valid, content-free document", () => {
   assert.equal(doc.triples.length, 0);
   assert.deepEqual(Object.keys(doc.overrides), []);
   assert.equal(Object.getPrototypeOf(doc.overrides), null);
+});
+
+test("arrowhead choices round-trip and unrecognized shapes are rejected", () => {
+  const doc = empty_document();
+  for (const arrowhead of ARROWHEAD_CHOICES) {
+    doc.theme.arrowhead = arrowhead;
+    assert.equal(parse_document(serialize_document(doc)).theme.arrowhead, arrowhead);
+  }
+  doc.theme.arrowhead = "constructor";
+  assert.throws(() => parse_document(JSON.stringify(doc)), /theme.arrowhead/);
 });
 
 test("all palette IDs survive saving and reopening a project", () => {

@@ -144,8 +144,11 @@ test("Arrows changes a grazing path, leaves positions alone and survives undo an
   const saved = async (): Promise<CmapDocument> =>
     parse_document((await page.evaluate((key) => localStorage.getItem(key), AUTOSAVE_KEY))!);
   await expect.poll(async () => (await saved()).bends?.edge).toBeDefined();
+  await page.getByRole("radio", { name: "Chevron" }).check();
+  await expect.poll(async () => (await saved()).theme.arrowhead).toBe("chevron");
   expect((await saved()).overrides).toEqual(doc.overrides);
   await page.reload();
+  await expect(page.getByRole("radio", { name: "Chevron" })).toBeChecked();
   await expect(arrow).toHaveAttribute("d", improved!);
   await page.getByRole("combobox", { name: "Move concept" }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "Move left" }).click();

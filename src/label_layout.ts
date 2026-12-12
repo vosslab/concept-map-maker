@@ -279,7 +279,9 @@ function linear_cubic(start: Point, end: Point): CubicControlPoints {
 // Append a placed label's AABB to the obstacle set so later labels avoid it.
 function add_label_obstacle(obstacles: NodeBox[], pos: Point, verb: string): void {
   const size = label_box(wrap_verb_label(verb));
-  obstacles.push({ x: pos.x, y: pos.y, w: size.width, h: size.height });
+  // Preserve both halos when a taller, wrapped label shares a lane group.
+  const padding = 2 * LABEL_CLEAR_MARGIN_PX;
+  obstacles.push({ x: pos.x, y: pos.y, w: size.width + padding, h: size.height + padding });
 }
 
 // Return the production clearance score for a placed label against the current

@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { label_color_for_fill, relative_luminance, contrast_ratio } from "../src/label_contrast.js";
+import { arrow_ink } from "../src/arrowheads.js";
 import { PALETTES, depth_fill } from "../src/palettes.js";
 
 //============================================
@@ -14,6 +15,16 @@ describe("PALETTES", () => {
   for (const [name, ramp] of Object.entries(PALETTES)) {
     it(name + " darkens with depth and keeps labels readable", () => {
       assert.equal(ramp.length, 6);
+      for (const [dark, background] of [
+        [true, "#252525"],
+        [false, "#ffffff"],
+      ]) {
+        const ink = arrow_ink(name, dark);
+        assert.ok(
+          contrast_ratio(relative_luminance(ink), relative_luminance(background)) >= 3,
+          ink + " arrowhead on " + background,
+        );
+      }
       let previous = Infinity;
       for (const fill of ramp) {
         assert.match(fill, /^#[0-9a-fA-F]{6}$/);

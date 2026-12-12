@@ -106,6 +106,7 @@ function as_dagre_graph_label(raw: unknown): DagreGraphLabel {
 
 import type { Triple, ConceptKey } from "./types";
 import { concept_key } from "./types";
+import { concept_width, concept_family } from "./map_text";
 import { wrap_verb_label, label_box } from "./label_wrap";
 
 // One laid-out bubble. x and y are the CENTER of the bubble (dagre's
@@ -148,12 +149,6 @@ export interface LayoutOptions {
 // These are chosen for legibility of 30-80 node student maps and documented
 // here so the values are reviewable in one place.
 
-// Approximate advance width of one character at the 14px web-safe font stack
-// used in the map. 8px is a deliberate slight over-estimate so bubbles never
-// clip their label text; exact metrics are a browser concern, not a pure-module
-// concern, so we estimate from label length here.
-const CHAR_WIDTH_PX = 8;
-
 // Horizontal breathing room added to each side of the estimated text width, so
 // the label does not touch the bubble border.
 const NODE_PADDING_X_PX = 24;
@@ -190,11 +185,9 @@ const EDGE_LABEL_WIDTH_MARGIN_PX = 48;
 //============================================
 // estimate_node_width
 //============================================
-// Estimate bubble width from label length using a fixed per-character advance
-// plus horizontal padding, clamped to a minimum so short labels stay pill-like.
+// Use the same face for a single-line editor bubble and its SVG label.
 function estimate_node_width(label: string): number {
-  // estimate the text run width from character count
-  const text_width = label.length * CHAR_WIDTH_PX;
+  const text_width = concept_width(label, concept_family(label));
   // add padding on both sides
   const padded = text_width + NODE_PADDING_X_PX * 2;
   // never go below the minimum pill width

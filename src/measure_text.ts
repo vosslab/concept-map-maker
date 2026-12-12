@@ -35,7 +35,7 @@ function get_context(): CanvasRenderingContext2D | null {
 // Measure the rendered pixel width of one text string in the given CSS font.
 // font is a CSS font shorthand such as "13px system-ui". Returns 0 for empty
 // text or when no measuring context is available.
-function measure_text_width(text: string, font: string): number {
+export function measure_text_width(text: string, font: string): number {
   if (text === "") {
     return 0;
   }

@@ -6,6 +6,7 @@
 // along the curve, draws valid self-loop arcs, and assigns curvature so
 // bidirectional pairs bow apart and duplicate same-direction edges fan out.
 
+import { HEAD_SLOPE } from "./arrowheads";
 import { SHAPE_REGISTRY } from "./themes";
 import type { ThemeShape } from "./types.ts";
 import { wrap_verb_label, label_box, LABEL_CLEAR_MARGIN_PX, LABEL_LINE_H_PX } from "./label_wrap";
@@ -188,31 +189,32 @@ export function clip_boundary(
   return clip_rect(box, dir_x, dir_y);
 }
 
-// The canvas and the print scorer use the same SVG marker dimensions.
-export const EDGE_WIDTH = 1.5;
-export const MARKER_SIZE = 7;
-export const MARKER_REF_X = 9;
-
-// The SVG marker has a 10-unit base and its anchor is 9 units in front
-// of the base. At a grazing angle a corner can disappear under the target.
-// Check the two corners against the actual silhouette, including capsules.
+// Test the whole arrowhead against the tangent at the point of contact.
+// Testing only the two rear corners misses wings that cut across a curved
+// boundary and emerge again. All four bubble shapes are convex.
 export function marker_obscured(path: Point[], target: NodeBox, shape: ThemeShape): boolean {
   const tip = path[path.length - 1]!;
   const back = path[path.length - 2]!;
   const dx = back.x - tip.x;
   const dy = back.y - tip.y;
-  const unit = (MARKER_SIZE * EDGE_WIDTH) / 10 / (Math.hypot(dx, dy) || 1);
-  for (const side of [-5, 5]) {
-    const x = tip.x + unit * (MARKER_REF_X * dx - side * dy);
-    const y = tip.y + unit * (MARKER_REF_X * dy + side * dx);
-    const boundary = clip_boundary(target, x - target.x, y - target.y, shape);
-    if (
-      Math.hypot(x - target.x, y - target.y) <
-      Math.hypot(boundary.x - target.x, boundary.y - target.y)
-    )
-      return true;
+  const x = tip.x - target.x;
+  const y = tip.y - target.y;
+  const w = target.w / 2;
+  const h = target.h / 2;
+  const r = shape === "capsule" ? h : SHAPE_REGISTRY[shape].corner_radius;
+  // Use the gradient of the ellipse or the radius of the corner arc.
+  let nx = Math.sign(x) * Math.max(0, Math.abs(x) - (w - r));
+  let ny = Math.sign(y) * Math.max(0, Math.abs(y) - (h - r));
+  if (shape === "oval") {
+    nx = x / (w * w);
+    ny = y / (h * h);
+  } else if (r === 0) {
+    const gap = w - Math.abs(x) - (h - Math.abs(y));
+    nx = gap <= 0 ? Math.sign(x) : 0;
+    ny = gap >= 0 ? Math.sign(y) : 0;
   }
-  return false;
+  // Both wing rays must point out of the bubble's supporting half-plane.
+  return dx * nx + dy * ny < HEAD_SLOPE * Math.abs(dx * ny - dy * nx);
 }
 
 // On a sharp turn the last leg may approach almost parallel to the
@@ -222,7 +224,10 @@ export function approach_tip(back: Point, tip: Point, target: NodeBox, shape: Th
   if (!marker_obscured([back, tip], target, shape)) return tip;
   const dx = back.x - target.x,
     dy = back.y - target.y;
-  if (shape === "oval") return clip_boundary(target, dx, dy, shape);
+  if (shape === "oval") {
+    // Choose the support point whose outward normal faces the last turn.
+    return clip_boundary(target, dx * target.w ** 2, dy * target.h ** 2, shape);
+  }
   const r = Math.min(
     target.w / 2,
     target.h / 2,

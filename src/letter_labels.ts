@@ -1,5 +1,6 @@
 // Reserve both ends of each clipped path, including detours. Labels for other
 // connections must also leave the source stem and target marker visible.
+import { HEAD_HALF_HEIGHT, HEAD_LENGTH } from "./arrowheads";
 import { label_min_clearance } from "./edge_geometry";
 import { segment_or_polyline_clears } from "./edge_routing";
 import { sample_cubic } from "./letter_routes";
@@ -9,7 +10,7 @@ import type { ThemeShape } from "./types";
 import { LABEL_CLEAR_MARGIN_PX, label_box, wrap_verb_label } from "./label_wrap";
 
 const SHAFT_SPACE = 9;
-const TIP_SPACE = 18;
+const TIP_SPACE = HEAD_LENGTH + 2;
 // Both ends need clearance from the label halo, plus a small allowance for
 // the along-curve sampling interval.
 export const LABEL_CORRIDOR_PX = SHAFT_SPACE + TIP_SPACE + 2 * LABEL_CLEAR_MARGIN_PX + 3;
@@ -26,6 +27,23 @@ function reservation(end: Point, toward: Point, length: number, width: number): 
   };
 }
 
+// Bound the rotated triangle, including both rear corners. On a diagonal
+// the wings extend beyond the shaft's axis-aligned bounding box.
+function tip_reservation(end: Point, toward: Point): NodeBox {
+  const dx = toward.x - end.x;
+  const dy = toward.y - end.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const x = (dx / length) * TIP_SPACE;
+  const y = (dy / length) * TIP_SPACE;
+  const wing_x = Math.abs(dy / length) * HEAD_HALF_HEIGHT;
+  const wing_y = Math.abs(dx / length) * HEAD_HALF_HEIGHT;
+  const left = Math.min(0, x - wing_x);
+  const top = Math.min(0, y - wing_y);
+  const w = Math.max(0, x + wing_x) - left;
+  const h = Math.max(0, y + wing_y) - top;
+  return { x: end.x + left + w / 2, y: end.y + top + h / 2, w, h };
+}
+
 export function print_geometry(
   edges: LabelEdgeInput[],
   shape: ThemeShape,
@@ -40,7 +58,7 @@ export function print_geometry(
     paths.set(edge.id, path);
     boxes.push(
       reservation(path[0]!, path[1]!, SHAFT_SPACE, 3),
-      reservation(path[path.length - 1]!, path[path.length - 2]!, TIP_SPACE, 10),
+      tip_reservation(path[path.length - 1]!, path[path.length - 2]!),
     );
   }
   return { paths, reservations: boxes };

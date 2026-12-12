@@ -5,7 +5,6 @@
    ============================================================ */
 .map-pane {
   flex: 1 1 0;
-  /* position: relative allows the empty-state panel to use absolute centering */
   position: relative;
   display: flex;
   flex-direction: column;
@@ -26,7 +25,7 @@
 }
 
 /* ============================================================
-   Theme picker (shape + palette controls in the map pane corner)
+   Theme picker (shape, palette and arrowhead controls in the map pane corner)
    ============================================================ */
 .theme-picker {
   display: flex;
@@ -58,6 +57,55 @@
   border-radius: var(--control-radius);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+/* Native radios provide keyboard navigation. The selected sample has a
+   heavier outline so it stays distinct without relying on color. */
+.arrow-choice {
+  position: relative;
+  display: grid;
+}
+
+.arrow-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.arrow-choice svg {
+  width: 2.5rem;
+  height: 1.8rem;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--control-radius);
+  pointer-events: none;
+}
+
+.arrow-choice input:hover + svg {
+  background: var(--color-bg);
+}
+
+.arrow-choice input:checked + svg {
+  border: 2px solid currentColor;
+  padding: 2px;
+  background: var(--color-bg);
+}
+
+.arrow-choice input:focus-visible + svg {
+  outline: 2px solid var(--color-heading);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .arrow-choice svg {
+    color: CanvasText;
+    fill: CanvasText;
+    stroke: CanvasText;
+  }
 }
 
 /* Preview all six steps even when a map only has a few levels. */
@@ -147,14 +195,19 @@
    Empty-state panel (shown inside map pane when doc has no triples)
    ============================================================ */
 
-/* Centered overlay container inside the map pane. Overlaid via absolute
-   positioning so the canvas and toolbar remain reachable below/around it.
-   Not a blocking modal: no backdrop, no focus trap. */
+/* Keep the starter panel below the picker when the controls wrap. */
+.map-pane:has(.empty-state-panel) {
+  overflow: auto;
+  gap: var(--gap);
+}
+
+.map-pane:has(.empty-state-panel) > svg {
+  display: none;
+}
+
 .empty-state-panel {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  flex: none;
+  margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -166,8 +219,6 @@
   border-radius: var(--radius);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
   text-align: center;
-  /* Sit above the canvas SVG (z-index 0) but below any modals */
-  z-index: 10;
 }
 
 .empty-state-heading {
@@ -188,7 +239,7 @@
 .empty-state-model {
   display: inline-block;
   margin-top: 4px;
-  font-family: monospace;
+  font-family: "Atkinson Hyperlegible Mono", monospace;
   font-size: 12px;
   padding: 2px 8px;
   background: var(--color-bg);
@@ -213,16 +264,9 @@
     block-size: clamp(16rem, 65vw, 28rem);
   }
 
-  .map-pane:has(.empty-state-panel) > svg {
-    display: none;
-  }
 
   .empty-state-panel {
-    position: static;
-    transform: none;
-    align-self: center;
     width: min(420px, 100%);
-    margin-block-start: var(--gap);
   }
 }
 

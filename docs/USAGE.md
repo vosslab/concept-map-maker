@@ -18,6 +18,17 @@ The strip shows all six depth colors from the origin to the deepest concepts.
 Saving a project preserves your choice. Switching the editor between light and dark
 keeps the bubble colors the same.
 
+Choose **Triangle**, **Dart**, **Chevron** or **Leaf** under **Arrow** to change
+every arrowhead on the map. Use the arrow keys to cycle through the previews.
+Changing the style keeps your bubble positions and bends. Arrows take their
+color from the palette. The project saves your choice. Older projects open
+with Triangle selected.
+
+The map uses Atkinson Hyperlegible Next for connecting words and most bubbles.
+A wide label switches to IBM Plex Sans Condensed at the same size when that
+saves space. Both faces ship with the app. SVG exports include the fonts they
+use, so you can open a map offline in a browser without installing fonts.
+
 ### Try a layout
 
 Once two concepts are connected, use **Layout** above the drawing. Drag a bubble
@@ -94,8 +105,8 @@ curl --fail-with-body -H 'Content-Type: text/csv' --data-binary @map.csv \
 ```
 
 `page=letter` lays out the map for a single US Letter page with 0.6-inch margins. The CSV
-determines a repeatable selection of a built-in bubble shape and one of the 16 palettes.
-Adding palettes can change that selection when you render an older CSV again.
+determines a repeatable combination of bubble shape, palette and arrowhead.
+Adding choices to a category can change that selection for an older CSV.
 
 Concept Map Maker compares three ways to arrange the same connections. A layered map follows
 the arrows across or down the page. A center-out map groups branches around a central concept.

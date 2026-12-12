@@ -4,9 +4,10 @@
 // Checks the downloaded formats and the SVG's authored light edge colors.
 
 import { test, expect } from "@playwright/test";
+import { ARROWHEADS } from "../../src/arrowheads";
 import { enter_triple } from "./helpers";
 
-test("Export SVG downloads a light, neutral map from a highlighted dark canvas", async ({
+test("Export SVG downloads the selected arrowhead in light colors from a highlighted dark canvas", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -21,10 +22,18 @@ test("Export SVG downloads a light, neutral map from a highlighted dark canvas",
   const nodes = page.locator("g.concept-node");
   await expect(nodes.first()).toBeVisible({ timeout: 5000 });
   const edge = page.locator("[data-edge-id] > path");
+  const route = await edge.getAttribute("d");
+  await page.getByRole("radio", { name: "Dart", exact: true }).check();
+  await expect(page.locator("#cmap-arrow path")).toHaveAttribute("d", ARROWHEADS.dart.path);
+  await expect(page.locator("#cmap-arrow-highlight path")).toHaveAttribute(
+    "d",
+    ARROWHEADS.dart.path,
+  );
+  await expect(edge).toHaveAttribute("d", route!);
   // The row helper leaves the pointer over its last input. Move to the toolbar
   // so the initial assertion observes the unhighlighted dark edge.
   await page.getByRole("button", { name: "Export SVG" }).hover();
-  await expect(edge).toHaveAttribute("stroke", "#9a9a9a");
+  await expect(edge).toHaveAttribute("stroke", "#d4e6b5");
   await nodes.first().hover();
   await expect(edge).toHaveAttribute("stroke", "#5aabff");
 
@@ -48,13 +57,17 @@ test("Export SVG downloads a light, neutral map from a highlighted dark canvas",
     return {
       namespace: svg.namespaceURI,
       edge_stroke: svg.querySelector('path[marker-end="url(#cmap-arrow)"]')?.getAttribute("stroke"),
+      head: svg.querySelector("#cmap-arrow path")?.getAttribute("d"),
+      units: svg.querySelector("#cmap-arrow")?.getAttribute("markerUnits"),
       marker_fill: svg.querySelector("#cmap-arrow path")?.getAttribute("fill"),
     };
   }, content);
   expect(exported).toEqual({
     namespace: "http://www.w3.org/2000/svg",
-    edge_stroke: "#6a6a6a",
-    marker_fill: "#6a6a6a",
+    edge_stroke: "#2e4a10",
+    marker_fill: "#2e4a10",
+    head: ARROWHEADS.dart.path,
+    units: "userSpaceOnUse",
   });
   await expect(edge).toHaveAttribute("stroke", "#5aabff");
 });
@@ -170,4 +183,47 @@ test("Export PNG button downloads non-empty PNG", async ({ page }) => {
   expect(buffer[1]).toBe(0x50); // 'P'
   expect(buffer[2]).toBe(0x4e); // 'N'
   expect(buffer[3]).toBe(0x47); // 'G'
+});
+
+test("offline SVG keeps narrow and wide labels in their measured fonts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ Add row" }).click();
+  // Equal character counts must not force the same font.
+  const narrow = "I".repeat(18);
+  const wide = "M".repeat(18);
+  await enter_triple(page, 1, narrow, "is much narrower than", wide);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export SVG", exact: true }).click();
+  const stream = await (await download).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  // No editor stylesheet or network access to hide a missing embedded face.
+  const standalone = await page.context().newPage();
+  await page.context().setOffline(true);
+  await standalone.setContent(Buffer.concat(chunks).toString("utf8"));
+  const result = await standalone.evaluate(async () => {
+    await document.fonts.ready;
+    const labels = [...document.querySelectorAll("g[aria-label] text")];
+    return {
+      loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family),
+      bubbles: labels.map((label) => ({
+        text: label.textContent,
+        family: getComputedStyle(label).fontFamily.split(",")[0],
+        fits:
+          label.getBoundingClientRect().width < label.parentElement!.getBoundingClientRect().width,
+      })),
+      phrase: document.querySelector("text[paint-order]")?.getAttribute("font-family"),
+    };
+  });
+  expect(result.loaded).toEqual(
+    expect.arrayContaining(["Atkinson Hyperlegible Next", "IBM Plex Sans Condensed"]),
+  );
+  expect(result.bubbles).toEqual(
+    expect.arrayContaining([
+      { text: narrow, family: expect.stringContaining("Atkinson Hyperlegible Next"), fits: true },
+      { text: wide, family: expect.stringContaining("IBM Plex Sans Condensed"), fits: true },
+    ]),
+  );
+  expect(result.phrase).toContain("Atkinson Hyperlegible Next");
+  expect(result.phrase).not.toContain("IBM Plex");
 });

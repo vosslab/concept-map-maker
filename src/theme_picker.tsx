@@ -1,10 +1,12 @@
-// theme_picker.tsx - small labeled control group for map theme (shape + palette).
-//
-// Two labeled <select> controls call state.set_theme so every bubble restyles
-// at once: shape changes the SVG node geometry, palette swaps the depth-ramp
-// fill colors. Reads the available options from the theme registries so the
-// control stays in sync with whatever shapes/palettes exist.
-
+// Map-wide appearance controls share the canvas theme registries.
+import {
+  ARROWHEAD_CHOICES,
+  ARROWHEADS,
+  DEFAULT_ARROWHEAD,
+  SHAFT_WIDTH,
+  arrow_ink,
+} from "./arrowheads";
+import { map_is_dark } from "./ui_theme";
 import { For } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -86,6 +88,31 @@ export function ThemePicker(props: ThemePickerProps): JSX.Element {
           </For>
         </span>
       </label>
+      <div role="radiogroup" aria-label="Arrowhead" class="theme-picker-field">
+        <span class="theme-picker-label">Arrow</span>
+        <For each={ARROWHEAD_CHOICES}>
+          {(head) => (
+            <label class="arrow-choice" title={ARROWHEADS[head].name}>
+              <input
+                type="radio"
+                name="arrowhead"
+                value={head}
+                aria-label={ARROWHEADS[head].name}
+                checked={(props.state.doc.theme.arrowhead ?? DEFAULT_ARROWHEAD) === head}
+                onChange={() => props.state.set_theme({ arrowhead: head })}
+              />
+              <svg
+                viewBox="-14 -2 32 18"
+                aria-hidden="true"
+                color={arrow_ink(props.state.doc.theme.palette, map_is_dark())}
+              >
+                <path d="M-13 7 H15" stroke="currentColor" stroke-width={SHAFT_WIDTH} />
+                <path d={ARROWHEADS[head].path} fill="currentColor" />
+              </svg>
+            </label>
+          )}
+        </For>
+      </div>
     </div>
   );
 }

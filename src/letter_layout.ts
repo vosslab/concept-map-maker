@@ -20,21 +20,31 @@ import { LETTER_CONTENT_PX, LETTER_LAYOUT_PADDING_PX } from "./letter_page";
 import { compute_label_positions, route_center } from "./label_layout";
 import { compute_layout } from "./layout_graph";
 import type { LayoutDirection, LayoutNode, LayoutResult } from "./layout_graph";
-import { LABEL_CLEAR_MARGIN_PX, LABEL_LINE_H_PX, label_box, wrap_verb_label } from "./label_wrap";
+import {
+  LABEL_FONT_SIZE_PX,
+  LABEL_CLEAR_MARGIN_PX,
+  LABEL_LINE_H_PX,
+  label_box,
+  wrap_verb_label,
+} from "./label_wrap";
 import { concept_key } from "./types";
 import type { ConceptKey, ThemeShape, Triple } from "./types";
 
-const CONCEPT_CHAR_WIDTH_PX = 7.6;
-const CONCEPT_MAX_TEXT_WIDTH_PX = 144;
+import {
+  CONCEPT_SIZE,
+  CONCEPT_LINE_HEIGHT,
+  CONCEPT_LINE_WIDTH,
+  concept_width,
+  concept_family,
+} from "./map_text";
 const CONCEPT_MIN_WIDTH_PX = 62;
 const CONCEPT_PADDING_X_PX = 13;
-const CONCEPT_LINE_HEIGHT_PX = 16;
 const CONCEPT_PADDING_Y_PX = 20;
 // Native clearances, not page-fit controls.
 const SIBLING_GAP_PX = 24;
 const EXPORT_PADDING_PX = LETTER_LAYOUT_PADDING_PX;
-const CONCEPT_FONT_PT = 10.5;
-const VERB_FONT_PT = 9;
+const CONCEPT_FONT_PT = CONCEPT_SIZE * 0.75;
+const VERB_FONT_PT = LABEL_FONT_SIZE_PX * 0.75;
 const MIN_CONCEPT_PRINT_PT = 8;
 const MIN_VERB_PRINT_PT = 7;
 const CROSSING_COST = 75;
@@ -96,12 +106,12 @@ function collect_labels(triples: Triple[]): Map<ConceptKey, string> {
   return labels;
 }
 
-function wrap_concept_label(label: string): readonly string[] {
+function wrap_concept_label(label: string, family: string): readonly string[] {
   const lines: string[] = [];
   let current = "";
   for (const word of label.trim().split(/\s+/)) {
     const next = current === "" ? word : `${current} ${word}`;
-    if (current !== "" && next.length * CONCEPT_CHAR_WIDTH_PX > CONCEPT_MAX_TEXT_WIDTH_PX) {
+    if (current !== "" && concept_width(next, family) > CONCEPT_LINE_WIDTH) {
       lines.push(current);
       current = word;
     } else {
@@ -112,19 +122,20 @@ function wrap_concept_label(label: string): readonly string[] {
   return lines;
 }
 
-function node_size(lines: readonly string[]): { w: number; h: number } {
-  const longest = Math.max(...lines.map((line) => line.length));
+function node_size(lines: readonly string[], family: string): { w: number; h: number } {
+  const longest = Math.max(...lines.map((line) => concept_width(line, family)));
   return {
-    w: Math.max(CONCEPT_MIN_WIDTH_PX, longest * CONCEPT_CHAR_WIDTH_PX + CONCEPT_PADDING_X_PX * 2),
-    h: lines.length * CONCEPT_LINE_HEIGHT_PX + CONCEPT_PADDING_Y_PX,
+    w: Math.max(CONCEPT_MIN_WIDTH_PX, longest + CONCEPT_PADDING_X_PX * 2),
+    h: lines.length * CONCEPT_LINE_HEIGHT + CONCEPT_PADDING_Y_PX,
   };
 }
 
 function sized_nodes(triples: Triple[]): Map<ConceptKey, LayoutNode> {
   const nodes = new Map<ConceptKey, LayoutNode>();
   for (const [key, label] of collect_labels(triples)) {
-    const label_lines = wrap_concept_label(label);
-    const size = node_size(label_lines);
+    const family = concept_family(label);
+    const label_lines = wrap_concept_label(label, family);
+    const size = node_size(label_lines, family);
     nodes.set(key, { x: 0, y: 0, ...size, label, label_lines });
   }
   return nodes;
@@ -773,6 +784,16 @@ export function letter_candidates(
   }
   for (const index of new Set([clearest, largest])) {
     if (index) ranked[index] = refine_layout(ranked[index]!, triples, shape);
+  }
+  // Wider tips can disqualify an otherwise clearer arrangement before
+  // refinement has a chance to make space. Give the closest such candidate
+  // one pass. It only rejoins the shortlist if it clears the same checks.
+  const challenger = eligible
+    .filter((option) => option.conflicts > fewest && option.crossings < ranked[clearest]!.crossings)
+    .sort((a, b) => a.conflicts - b.conflicts || b.score - a.score)[0];
+  if (challenger) {
+    const refined = refine_layout(challenger, triples, shape);
+    if (refined.conflicts <= fewest) ranked.push(refined);
   }
   ranked.sort((a, b) => a.conflicts - b.conflicts || b.score - a.score);
   const winner = ranked[0]!;

@@ -101,6 +101,7 @@ function copy_assets() {
 const shared_options = {
   entryPoints: [path.resolve(ROOT, entry)],
   bundle: true,
+  loader: { ".woff2": "base64", ".ttf": "base64", ".txt": "text" },
   format: "esm",
   target: "es2020",
   platform: "browser",

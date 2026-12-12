@@ -16,9 +16,14 @@ body {
   height: 100%;
   overflow: hidden;
   font-family: var(--font-stack);
+  font-size-adjust: from-font;
   font-size: var(--font-size-base);
   background: var(--color-bg);
   color: var(--color-heading);
+}
+
+button, input, select, textarea {
+  font-family: inherit;
 }
 
 #app {

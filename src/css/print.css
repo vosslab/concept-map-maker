@@ -26,6 +26,7 @@
   /* Hide interactive chrome */
   .toolbar,
   .rubric-panel,
+  .map-pane-header,
   .editor-pane {
     display: none !important;
   }
@@ -51,7 +52,7 @@
   }
 
   /* SVG inside the map pane scales to full page width */
-  .map-pane svg {
+  .map-pane > svg {
     width: 100%;
     height: auto;
     display: block;

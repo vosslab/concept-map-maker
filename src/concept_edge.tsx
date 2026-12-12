@@ -20,8 +20,10 @@ import type { AppState } from "./app_state";
 import type { Triple, ThemeShape } from "./types";
 import { concept_key } from "./types";
 import type { NodeBox, EdgeGeometry, Point } from "./edge_geometry";
-import { EDGE_WIDTH, edge_path, self_loop_path } from "./edge_geometry";
+import { arrow_ink, SHAFT_WIDTH } from "./arrowheads";
+import { edge_path, self_loop_path } from "./edge_geometry";
 import { map_is_dark } from "./ui_theme";
+import { MAP_FAMILY } from "./map_text";
 import { wrap_verb_label, LABEL_LINE_H_PX, LABEL_FONT_SIZE_PX } from "./label_wrap";
 
 // Marker ids defined once in the canvas <defs>; referenced by concept edges via
@@ -30,26 +32,9 @@ import { wrap_verb_label, LABEL_LINE_H_PX, LABEL_FONT_SIZE_PX } from "./label_wr
 export const ARROW_MARKER_ID = "cmap-arrow";
 export const ARROW_HIGHLIGHT_MARKER_ID = "cmap-arrow-highlight";
 
-// Base edge color (medium gray) and the accent used when an edge is highlighted.
-// Kept here as inline-attribute constants rather than CSS so the exported SVG is
-// self-contained.
-const EDGE_COLOR = "#6a6a6a";
-const EDGE_ACCENT_COLOR = "#1565c0";
-
-// Dark-mode screen variants. These apply ONLY to the on-screen map when the
-// resolved UI theme is dark; export always forces light (map_is_dark() returns
-// false during export), so the exported SVG/PNG uses the light constants above.
-// Edge stroke is lightened so it reads against a dark pane; the highlight accent
-// is brightened for the same reason.
-const EDGE_COLOR_DARK = "#9a9a9a";
-const EDGE_ACCENT_COLOR_DARK = "#5aabff";
-
 // Stroke widths: edges are thin normally and thicken slightly when highlighted.
 const EDGE_HIGHLIGHT_WIDTH = 2.5;
 
-// Verb label typography. The web-safe stack matches the layout width estimate
-// and the node renderer so labels measure consistently across modules.
-const LABEL_FONT_FAMILY = "Helvetica, Arial, sans-serif";
 // Rendered font-size string, taken from the shared label-sizing module so the
 // drawn font and the wrap/placement math cannot drift on a literal.
 const LABEL_FONT_SIZE = String(LABEL_FONT_SIZE_PX);
@@ -128,12 +113,11 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
   // inline stroke and width switch on highlight; the highlight marker recolors
   // the arrowhead to match the accented path. Colors switch on the resolved
   // map theme: dark mode uses lighter variants, light mode is unchanged.
-  const base_color = (): string => (map_is_dark() ? EDGE_COLOR_DARK : EDGE_COLOR);
-  const accent_color = (): string => (map_is_dark() ? EDGE_ACCENT_COLOR_DARK : EDGE_ACCENT_COLOR);
   const label_text_color = (): string => (map_is_dark() ? LABEL_COLOR_DARK : LABEL_COLOR);
   const label_halo_color = (): string => (map_is_dark() ? LABEL_HALO_COLOR_DARK : LABEL_HALO_COLOR);
-  const stroke_color = (): string => (is_highlighted() ? accent_color() : base_color());
-  const stroke_width = (): number => (is_highlighted() ? EDGE_HIGHLIGHT_WIDTH : EDGE_WIDTH);
+  const stroke_color = (): string =>
+    arrow_ink(props.state.doc.theme.palette, map_is_dark(), is_highlighted());
+  const stroke_width = (): number => (is_highlighted() ? EDGE_HIGHLIGHT_WIDTH : SHAFT_WIDTH);
   const marker = (): string =>
     is_highlighted() ? `url(#${ARROW_HIGHLIGHT_MARKER_ID})` : `url(#${ARROW_MARKER_ID})`;
 
@@ -158,12 +142,13 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
         d={path_data()}
         fill="none"
         stroke={stroke_color()}
+        stroke-opacity={is_highlighted() ? 1 : 0.78}
         stroke-width={stroke_width()}
         stroke-linejoin={props.routed_path === undefined ? undefined : "round"}
         marker-end={marker()}
         // a transparent, wider hit area would be ideal, but a single path keeps
         // the exported SVG minimal; pointer-events on the stroke is enough for a
-        // 1.5-2.5px line plus the visible arrowhead
+        // 1.8-2.5px line plus the visible arrowhead
         pointer-events="stroke"
         style={{ cursor: "pointer" }}
         onPointerEnter={on_enter}
@@ -185,9 +170,9 @@ export function ConceptEdge(props: ConceptEdgeProps): JSX.Element {
           y={label_pos().y}
           text-anchor="middle"
           dominant-baseline="middle"
-          font-family={LABEL_FONT_FAMILY}
+          font-family={MAP_FAMILY}
           font-size={LABEL_FONT_SIZE}
-          fill={is_highlighted() ? accent_color() : label_text_color()}
+          fill={is_highlighted() ? stroke_color() : label_text_color()}
           stroke={label_halo_color()}
           stroke-width={LABEL_HALO_WIDTH}
           paint-order="stroke"

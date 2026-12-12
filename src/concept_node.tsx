@@ -21,6 +21,7 @@
 // viewport transform, so drag math stays correct under any pan/zoom without
 // coupling to the canvas internals.
 
+import { concept_family, CONCEPT_SIZE, CONCEPT_LINE_HEIGHT } from "./map_text";
 import { createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -45,12 +46,6 @@ const HIGHLIGHT_RING: Record<"from" | "to" | "both", string> = {
   to: "#e8990a", // --to-accent (amber)
   both: "#9b59b6", // purple blend (concept on both ends / node hover)
 };
-
-// Label typography. Helvetica/Arial keeps text identical across browsers and in
-// the static SVG export, where no app CSS is present.
-const LABEL_FONT = "Helvetica, Arial, sans-serif";
-const LABEL_FONT_SIZE = "14";
-const LABEL_LINE_HEIGHT = 15;
 
 // Base (non-origin) border color and width.
 const BASE_STROKE = "#555555";
@@ -183,6 +178,9 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
   );
   // Letter export layouts may wrap concept labels to make space for the page
   // aspect. Normal interactive layouts retain the existing one-line label.
+  const label = createMemo(
+    () => props.state.layout().nodes.get(props.conceptKey)?.label ?? props.conceptKey,
+  );
   const label_lines = createMemo(
     () => props.state.layout().nodes.get(props.conceptKey)?.label_lines,
   );
@@ -310,21 +308,21 @@ export function ConceptNode(props: ConceptNodeProps): JSX.Element {
         x={props.box().x}
         y={props.box().y}
         fill={label_fill()}
-        font-family={LABEL_FONT}
-        font-size={LABEL_FONT_SIZE}
+        font-family={concept_family(label())}
+        font-size={String(CONCEPT_SIZE)}
         text-anchor="middle"
         dominant-baseline="central"
         style={{ "pointer-events": "none", "user-select": "none" }}
       >
         {label_lines() === undefined
-          ? props.conceptKey
+          ? label()
           : label_lines()!.map((line, index) => (
               <tspan
                 x={props.box().x}
                 dy={
                   index === 0
-                    ? -(label_lines()!.length - 1) * (LABEL_LINE_HEIGHT / 2)
-                    : LABEL_LINE_HEIGHT
+                    ? -(label_lines()!.length - 1) * (CONCEPT_LINE_HEIGHT / 2)
+                    : CONCEPT_LINE_HEIGHT
                 }
               >
                 {line}

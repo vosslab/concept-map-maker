@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 import { parse_triples_csv } from "../src/csv_codec.ts";
 import { LETTER_CONTENT_PX, LETTER_MARGIN_IN, LETTER_PORTRAIT_IN } from "../src/letter_page.ts";
+import { ARROWHEAD_CHOICES, ARROWHEADS } from "../src/arrowheads.ts";
 import { PALETTES } from "../src/palettes.ts";
 import { SHAPE_REGISTRY } from "../src/themes.ts";
 
@@ -160,6 +161,9 @@ async function svg_to_pdf(context, svg_bytes, is_letter) {
     { waitUntil: "load" },
   );
 
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   return page.pdf({
     width: sheet.width,
     height: sheet.height,
@@ -181,6 +185,8 @@ async function select_print_theme(page, csv_bytes) {
   await page
     .getByLabel("Color palette", { exact: true })
     .selectOption(palettes[seed[1] % palettes.length]);
+  const head = ARROWHEAD_CHOICES[seed[2] % ARROWHEAD_CHOICES.length];
+  await page.getByRole("radio", { name: ARROWHEADS[head].name, exact: true }).check();
 }
 
 // Each CSV gets an isolated editor. A batch can reuse Chromium and save the

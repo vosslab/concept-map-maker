@@ -3,8 +3,10 @@
 import { render } from "@solidjs/web";
 import { App } from "./app";
 
+import { load_editor_fonts } from "./map_fonts";
+
 const root = document.getElementById("app");
 if (root === null) {
   throw new Error("Root element #app not found in index.html.");
 }
-render(() => <App />, root);
+void load_editor_fonts().then(() => render(() => <App />, root));

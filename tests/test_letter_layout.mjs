@@ -134,7 +134,8 @@ test("all three methods compete after reserving room for wrapped phrases and bot
     id: String(i),
     from: "Root",
     verb: i % 2 ? "can be explained by" : "includes",
-    to: "Topic " + i,
+    // Use multiword bubbles so all methods have room for the taller phrases.
+    to: "Related topic " + i,
   }));
   const finalists = letter_candidates(triples, "rect");
   assert.deepEqual(

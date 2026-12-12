@@ -298,3 +298,13 @@ test("an arrow arriving nearly tangent to a flat edge loses one corner of the ma
   assert.equal(adjusted.y, -20);
   assert.equal(marker_obscured([turn, adjusted], box, "rounded"), false);
 });
+
+test("the wing of an arrow can graze an oval even when its rear corners clear", () => {
+  const oval = { x: 0, y: 0, w: 148, h: 38 };
+  const tip = { x: 74 * 0.6, y: -19 * 0.8 };
+  const back = { x: tip.x + 100, y: tip.y - 32 };
+  assert.ok(marker_obscured([back, tip], oval, "oval"));
+  const adjusted = approach_tip(back, tip, oval, "oval");
+  assert.ok(Math.abs(Math.hypot(adjusted.x / 74, adjusted.y / 19) - 1) < 1e-9);
+  assert.ok(!marker_obscured([back, adjusted], oval, "oval"));
+});

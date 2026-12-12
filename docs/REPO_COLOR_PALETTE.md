@@ -77,11 +77,13 @@ The fixed hint text keeps its contrast on a light chip in both appearance modes.
 
 ## Edge and verb-label colors
 
-Edge and verb-label constants are defined in `src/concept_edge.tsx`.
+[Arrow styles](../src/arrowheads.ts) use a single palette color for every
+connection. Shafts use 78% opacity and heads use full opacity. Verb colors
+are defined in `src/concept_edge.tsx`.
 
 | Element | Light value | Dark value | Background (light / dark) | Ratio |
 | --- | --- | --- | --- | --- |
-| Edge stroke | `#6a6a6a` | `#9a9a9a` | `#ffffff` / `#1e1e1e` | 5.41:1 / 5.92:1 |
+| Arrowhead | Sixth palette color | Second palette color | `#ffffff` / `#252525` | >3:1 |
 | Highlight accent | `#1565c0` | `#5aabff` | `#ffffff` / `#1e1e1e` | 5.75:1 / 6.91:1 |
 | Verb label | `#2a2a2a` | `#e0e0e0` | white halo / dark halo | >12:1 |
 
